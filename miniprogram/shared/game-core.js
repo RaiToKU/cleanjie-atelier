@@ -8,6 +8,7 @@
   const PROFILE_SLOT = "cleanjie-atelier-profile-v1";
   const GRID_COLS = 7;
   const GRID_ROWS = 9;
+  const DOCK_H = 186;
 
   function clamp(value, min, max) {
     return Math.max(min, Math.min(max, value));
@@ -127,6 +128,32 @@
       });
     }
     return dots;
+  })();
+
+  const PORE_FIELDS = (function () {
+    const fields = {};
+    ["nose", "cheek", "forehead", "back"].forEach(function (sceneKey, sceneIndex) {
+      const rng = seededRandom(7319 + sceneIndex * 977);
+      const list = [];
+      const colors = ["#3A2A20", "#C54534", "#F4E7D0", "#B98741", "#4D7A5A"];
+      for (let i = 0; i < 124; i += 1) {
+        const nx = 0.5 + (rng() + rng() + rng() - 1.5) * 0.34;
+        const ny = 0.46 + (rng() + rng() + rng() - 1.5) * 0.31;
+        const roll = rng();
+        const color =
+          roll < 0.42 ? colors[0] : roll < 0.68 ? colors[1] : roll < 0.84 ? colors[2] : roll < 0.94 ? colors[3] : colors[4];
+        list.push({
+          x: clamp(nx, 0.06, 0.94),
+          y: clamp(ny, 0.06, 0.9),
+          r: 1.2 + rng() * rng() * 5.4,
+          color: color,
+          rot: rng() * 6.28,
+          lift: rng()
+        });
+      }
+      fields[sceneKey] = list;
+    });
+    return fields;
   })();
 
   function rrPath(context, x, y, width, height, radius) {
@@ -322,7 +349,10 @@
         pauseReturnTo: "home",
         tutorialStep: 0,
         modalAge: 0,
-        lastResultUnlock: false
+        lastResultUnlock: false,
+        homeChoice: null,
+        homeAmount: "std",
+        coachStep: 0
       };
     }
 
@@ -387,6 +417,8 @@
       ui.previousScreen = ui.screen;
       ui.screen = screen;
       ui.modal = null;
+      ui.toast = null;
+      ui.toastLife = 0;
       ui.scrollY = 0;
       ui.maxScroll = 0;
       hits = [];
@@ -409,6 +441,10 @@
     function openModal(type, data) {
       ui.modal = Object.assign({ type: type }, data || {});
       ui.modalAge = 0;
+      ui.toast = null;
+      ui.toastLife = 0;
+      if (type === "tutorial") ui.tutorialStep = 0;
+      if (type === "pick") ui.modal.tab = (data && data.tab) || "guest";
       hand.down = false;
       if (run) run.hand.active = false;
       stateDirty = true;
@@ -458,6 +494,37 @@
       startCase(featured.item.id);
     }
 
+    function homeSelectedCase() {
+      const fallback = featuredCase();
+      if (ui.homeChoice) {
+        const index = C.CASES.findIndex(function (item) { return item.id === ui.homeChoice; });
+        if (index >= 0 && caseUnlocked(index)) {
+          return { item: C.CASES[index], index: index, label: index === 0 ? "今日预约" : "预约 " + C.CASES[index].no };
+        }
+      }
+      return fallback;
+    }
+
+    function startHomeChoice() {
+      const selected = homeSelectedCase();
+      startCase(selected.item.id);
+    }
+
+    function expandTypes(types, amount) {
+      const source = types && types.length ? types.slice() : ["blackhead"];
+      let target = source.length;
+      if (amount === "few") target = Math.max(4, Math.round(source.length * 0.65));
+      else if (amount === "many") target = Math.max(source.length, Math.round(source.length * 1.5));
+      else if (amount === "max") target = Math.max(source.length, Math.round(source.length * 2));
+      const result = source.slice(0, Math.min(source.length, target));
+      let cursor = 0;
+      while (result.length < target) {
+        result.push(source[cursor % source.length]);
+        cursor += 1;
+      }
+      return result;
+    }
+
     function dailyDefinition() {
       const today = dateKey();
       const base = C.CASES[hashString(today) % C.CASES.length];
@@ -467,31 +534,32 @@
         no: "DAILY",
         group: "每日",
         title: "今日微距 · " + today.slice(5).replace("-", "."),
-        patient: "今天限定",
-        concern: "每日种子 · 仅此一份",
-        desc: "今天的小清理只属于今天。带上一点耐心，看看会遇见哪位小住客。",
+        patient: "今日限定",
+        concern: "每日随机组合",
+        desc: "每天随机一套角栓组合，首次完成额外奖励 60 净肤币。",
         types: types,
         reward: 120,
-        pool: ["sesame", "golden", "crescent", "twin", "milkcaps", "pearl", "spiral", "amber", "sakura", "stardust", "meteor", "moon"],
+        pool: ["sesame", "golden", "crescent", "twin", "milkcaps", "pearl", "spiral", "amber", "sakura", "stardust", "meteor", "moon", "ruby", "bubble", "honey", "nectar", "curl", "moss"],
         tip: "每日微距的首次完成会额外获得 60 净肤币。"
       });
     }
 
     function zenDefinition(sceneKey) {
-      const scene = C.SCENES[sceneKey] || C.SCENES.nose;
+      const validKey = C.SCENES[sceneKey] ? sceneKey : "nose";
+      const scene = C.SCENES[validKey];
       const types = scene.zenTypes.slice();
       return {
-        id: "zen-" + sceneKey,
+        id: "zen-" + validKey,
         no: "FREE",
         group: "自由",
-        scene: sceneKey,
+        scene: validKey,
         title: "自由护理 · " + scene.short,
-        patient: "只属于你的时间",
+        patient: "自由模式",
         concern: "不限时 · 不计星级",
-        desc: "没有目标，也没有催促。让手和呼吸慢慢落在同一个节奏里。",
+        desc: "不限时、不计星级，选一片皮肤慢慢清，也会掉落图鉴。",
         types: types,
         reward: 20,
-        pool: ["sesame", "golden", "crescent", "twin", "milkcaps", "pearl", "spiral", "amber", "sakura", "stardust", "meteor", "moon"],
+        pool: ["sesame", "golden", "crescent", "twin", "milkcaps", "pearl", "spiral", "amber", "sakura", "stardust", "meteor", "moon", "ruby", "bubble", "honey", "nectar", "curl", "moss"],
         tip: "自由护理同样会掉落图鉴，也会记录进手账。"
       };
     }
@@ -545,10 +613,12 @@
       const seed = hashString(seedText + ":" + mode);
       const rng = seededRandom(seed);
       const fxRng = seededRandom(seed ^ 0x9e3779b9);
-      const spots = createSpots(def, rng);
+      const types = mode === "case" ? expandTypes(def.types, ui.homeAmount) : def.types.slice();
+      const runDef = Object.assign({}, def, { types: types });
+      const spots = createSpots(runDef, rng);
       const maxMaskCooldown = 15 - save.profile.upgrades.membrane * 2.5;
       run = {
-        caseDef: def,
+        caseDef: runDef,
         caseIndex: caseIndex,
         mode: mode,
         seed: seed,
@@ -569,9 +639,13 @@
         finishing: false,
         pressure: 0,
         pressureTarget: null,
+        suction: 0,
+        suctionTarget: null,
+        shake: 0,
         mask: null,
         maskCooldown: 0,
         maskCooldownMax: maxMaskCooldown,
+        coldGrid: new Array(GRID_COLS * GRID_ROWS).fill(0),
         tonerGrid: new Array(GRID_COLS * GRID_ROWS).fill(0),
         creamGrid: new Array(GRID_COLS * GRID_ROWS).fill(0),
         hand: { active: false, targetId: null, mode: "", startX: 0, startY: 0, rubbing: false },
@@ -580,6 +654,8 @@
         floaters: [],
         warmZones: [],
         trail: [],
+        wipeTrails: [],
+        peelFlash: null,
         result: null,
         phasePulse: 0,
         lastZoneAt: -1,
@@ -643,14 +719,14 @@
     }
 
     function stageRect() {
-      const top = view.safeTop + 129 * view.u;
-      const dockH = 154 + view.safeBottom;
-      const bottom = view.h - dockH - 8;
+      const top = view.safeTop + 92 * view.u;
+      const dockH = DOCK_H + view.safeBottom;
+      const bottom = view.h - dockH - 4;
       return {
         x: 0,
         y: top,
         w: view.w,
-        h: Math.max(180, bottom - top)
+        h: Math.max(200, bottom - top)
       };
     }
 
@@ -667,7 +743,7 @@
       if (!run) return "";
       if (run.phase === 0) return "热敷软化";
       if (run.phase === 1) return "净肤清理";
-      return run.careStep === 0 ? "爽肤安抚" : "修护锁水";
+      return run.careStep === 0 ? "冷敷镇静" : run.careStep === 1 ? "爽肤安抚" : "修护锁水";
     }
 
     function showRunHint(text, seconds, tone) {
@@ -692,7 +768,7 @@
     }
 
     function careGrid(step) {
-      return step === 0 ? run.tonerGrid : run.creamGrid;
+      return step === 0 ? run.coldGrid : step === 1 ? run.tonerGrid : run.creamGrid;
     }
 
     function careCoverage(step) {
@@ -857,8 +933,9 @@
       }
       if (run.phase === 2) {
         run.hand.active = true;
-        run.hand.mode = run.careStep === 0 ? "toner" : "cream";
+        run.hand.mode = run.careStep === 0 ? "cold" : run.careStep === 1 ? "toner" : "cream";
         markCareAt(x, y, true);
+        sound(run.careStep === 0 ? "cold" : run.careStep === 1 ? "water" : "tap");
         return;
       }
       if (run.cleanDone) return;
@@ -866,6 +943,8 @@
       else if (run.tool === "needle") useNeedle(x, y);
       else if (run.tool === "tweezers") beginTweezers(x, y);
       else if (run.tool === "mask") beginMask(x, y);
+      else if (run.tool === "suction") beginSuction(x, y);
+      else if (run.tool === "wipe") beginWipe(x, y);
     }
 
     function moveStage(x, y, dx, dy) {
@@ -883,6 +962,14 @@
         } else if (run.tool === "mask" && run.mask) {
           const distance = Math.hypot(x - run.mask.x, y - run.mask.y);
           run.hand.rubbing = distance <= run.mask.r + 34;
+        } else if (run.tool === "suction" && run.suctionTarget) {
+          const spot = run.spots.find(function (item) { return item.id === run.suctionTarget; });
+          if (spot) {
+            spot.pulse = Math.max(spot.pulse, 0.35 + run.suction * 0.55);
+            spot.pull = Math.max(spot.pull, run.suction * 0.45);
+          }
+        } else if (run.tool === "wipe") {
+          dragWipe(x, y);
         }
       }
     }
@@ -893,6 +980,9 @@
         if (run.tool === "extractor") {
           run.pressureTarget = null;
           run.pressure = 0;
+        } else if (run.tool === "suction") {
+          run.suctionTarget = null;
+          run.suction = 0;
         } else if (run.tool === "tweezers" && run.hand.targetId) {
           const spot = run.spots.find(function (item) { return item.id === run.hand.targetId; });
           if (spot && spot.state === "active") {
@@ -903,6 +993,8 @@
           run.hand.targetId = null;
         } else if (run.tool === "mask") {
           run.hand.rubbing = false;
+        } else if (run.tool === "wipe") {
+          run.hand.mode = "";
         }
       }
       run.hand.active = false;
@@ -962,20 +1054,24 @@
     }
 
     function beginExtractor(x, y) {
-      const info = C.TOOL_INFO.extractor;
       const target = nearestSpot(x, y, 37 * view.u);
       if (!target) {
-        showRunHint("对准一颗角栓，再按住圆头挤压器", 2);
+        showRunHint("对准一颗角栓，按住挤压器", 1.8);
         sound("tick");
         return;
       }
-      if (target.type === "milia") {
-        showRunHint("这粒小珍珠用镊子向上轻提更合适", 2.2);
+      if (target.type === "milia" || target.type === "hair") {
+        showRunHint("米粒粒和杂毛用镊子向上提，别硬按", 2.2);
         sound("tick");
         return;
       }
-      if (target.type === "whitehead" && !target.opened) {
-        showRunHint("先用微针给白头轻轻开一个小口", 2.2);
+      if (target.type === "sebum") {
+        showRunHint("油脂粒用湿巾擦，或者换成吸管慢吸", 2.2);
+        sound("tick");
+        return;
+      }
+      if ((target.type === "whitehead" || target.type === "pimple") && !target.opened) {
+        showRunHint(target.type === "pimple" ? "红肿痘先用微针开口，别直接挤" : "先用微针给白头开一个小口", 2.2);
         sound("tick");
         return;
       }
@@ -993,11 +1089,17 @@
     function useNeedle(x, y) {
       const target = nearestSpot(x, y, 33 * view.u);
       if (!target) {
-        showRunHint("对准白头顶部，轻点一下就好", 1.8);
+        showRunHint("对准白头或红肿痘，轻点一下开口", 1.8);
         return;
       }
-      if (target.type !== "whitehead") {
-        showRunHint(target.type === "milia" ? "小珍珠不需要开口，换镊子试试" : "微针只负责给白头开口", 2);
+      if (target.type !== "whitehead" && target.type !== "pimple") {
+        const hint =
+          target.type === "milia" || target.type === "hair"
+            ? "米粒粒和杂毛不用开口，换镊子"
+            : target.type === "sebum"
+              ? "油脂粒不用扎，用湿巾或吸管"
+              : "黑头或深层角栓直接挤压、吸出或贴膜";
+        showRunHint(hint, 2);
         sound("tick");
         return;
       }
@@ -1008,21 +1110,48 @@
       target.opened = true;
       target.pulse = 1;
       run.score += 20;
-      addFloater(target.x, target.y - 18, "已开口 +20", theme().gold);
-      spawnSparkle(target.x, target.y - 2, "#FFF5DD", 5);
+      addFloater(target.x, target.y - 18, "开口 +20", theme().gold);
+      spawnSparkle(target.x, target.y - 2, target.type === "pimple" ? "#FFE2D0" : "#FFF5DD", 5);
+      if (target.type === "pimple") {
+        for (let i = 0; i < 5; i += 1) {
+          const angle = run.rng() * Math.PI * 2;
+          spawnParticle({
+            x: target.x,
+            y: target.y,
+            vx: Math.cos(angle) * (26 + run.rng() * 24),
+            vy: Math.sin(angle) * (26 + run.rng() * 24),
+            gravity: 60,
+            life: 0.48,
+            size: 3 + run.rng() * 2,
+            color: "#D85C4B",
+            shape: "drop",
+            alpha: 0.8
+          });
+        }
+      }
       sound("tick");
       haptic("light");
-      showRunHint("开口完成，换挤压器轻轻按住它", 2);
+      showRunHint("口开好了，换挤压器按住它", 2);
     }
 
     function beginTweezers(x, y) {
-      const target = nearestSpot(x, y, 34 * view.u);
+      const target = nearestSpot(x, y, 36 * view.u);
       if (!target) {
-        showRunHint("用镊子对准角栓，按住后向上轻提", 2);
+        showRunHint("用镊子对准米粒粒或杂毛，按住后向上提", 2);
         return;
       }
-      if (target.type === "whitehead" && !target.opened) {
-        showRunHint("白头先用微针开口，再用挤压器更顺手", 2.1);
+      if (target.type !== "milia" && target.type !== "hair") {
+        const hint =
+          target.type === "sebum"
+            ? "油脂粒用湿巾擦，或者用吸管吸"
+            : target.type === "deep"
+              ? "深层角栓用挤压器或吸管"
+              : target.type === "glitter"
+                ? "星屑角栓用挤压器按住，或贴膜导出"
+                : target.type === "pimple"
+                  ? "红肿痘先开口再用挤压器"
+                  : "镊子负责米粒粒和杂毛，其他角栓换工具";
+        showRunHint(hint, 2.1);
         sound("tick");
         return;
       }
@@ -1037,6 +1166,125 @@
       target.pull = 0;
       target.pulse = 1;
       sound("tick");
+    }
+
+    function beginSuction(x, y) {
+      if (run.mask) {
+        const distance = Math.hypot(x - run.mask.x, y - run.mask.y);
+        if (distance <= run.mask.r + 30) {
+          showRunHint("先把这片导出膜揉开，再吸旁边", 1.9);
+          sound("tick");
+          return;
+        }
+      }
+      const target = nearestSpot(x, y, 40 * view.u, function (spot) {
+        return (
+          (spot.type === "blackhead" || spot.type === "deep" || spot.type === "glitter" || spot.type === "sebum") &&
+          !(run.mask && spot.masked)
+        );
+      });
+      if (!target) {
+        showRunHint("吸管对付黑头、深层角栓、星屑和油脂粒", 2.1);
+        sound("tick");
+        return;
+      }
+      run.tool = "suction";
+      run.suctionTarget = target.id;
+      run.suction = 0;
+      run.hand.active = true;
+      run.hand.mode = "suction";
+      run.hand.anchorX = target.x;
+      run.hand.anchorY = target.y;
+      target.pulse = 1;
+      sound("suction");
+      showRunHint("按住别松手，等吸力把它拔出来", 1.8);
+    }
+
+    function beginWipe(x, y) {
+      run.hand.active = true;
+      run.hand.mode = "wipe";
+      addWipeTrail(x, y);
+      dragWipe(x, y);
+      sound("wipe");
+    }
+
+    function addWipeTrail(x, y) {
+      if (!run) return;
+      run.wipeTrails.push({ x: x, y: y, life: 0.9, max: 0.9, size: 30 * view.u, seed: run.rng() * 1000 });
+      if (run.wipeTrails.length > 28) run.wipeTrails.shift();
+    }
+
+    function dragWipe(x, y) {
+      if (!run || run.tool !== "wipe") return;
+      if (time - run.lastTrailAt > 0.045) {
+        run.lastTrailAt = time;
+        addWipeTrail(x, y);
+      }
+      run.redness = Math.max(0, run.redness - 0.004);
+      const target = nearestSpot(x, y, 28 * view.u, function (spot) {
+        return spot.type === "sebum" && !(run.mask && spot.masked);
+      });
+      if (target) {
+        target.pulse = 1;
+        spawnSparkle(target.x, target.y, "#FFF2C8", 4);
+        run.hand.active = false;
+        extractSpot(target, "wipe");
+      }
+    }
+
+    function updateSuction(dt) {
+      if (!run || run.tool !== "suction" || !run.suctionTarget || !hand.down) return;
+      const spot = run.spots.find(function (item) { return item.id === run.suctionTarget; });
+      if (!spot || spot.state !== "active" || (run.mask && spot.masked)) {
+        run.suctionTarget = null;
+        run.suction = 0;
+        return;
+      }
+      const reach = Math.max(46, spot.hit * 1.35) * view.u;
+      const distance = Math.hypot(hand.x - spot.x, hand.y - spot.y);
+      if (distance > reach) {
+        run.suction = Math.max(0, run.suction - dt * 1.5);
+        spot.pull = Math.max(0, spot.pull - dt * 1.6);
+        return;
+      }
+      const duration = 1.32 - spot.soft * 0.46;
+      run.suction = Math.min(1, run.suction + dt / duration);
+      spot.pulse = Math.max(spot.pulse, 0.5 + run.suction * 0.5);
+      spot.pull = Math.max(spot.pull, run.suction * 0.42);
+      if (run.rng() > 0.8) {
+        const angle = run.rng() * Math.PI * 2;
+        const rim = 22 + run.rng() * 18;
+        const px = spot.x + Math.cos(angle) * rim;
+        const py = spot.y + Math.sin(angle) * rim;
+        spawnParticle({
+          x: px,
+          y: py,
+          vx: (hand.x - px) * 2.6,
+          vy: (hand.y - py) * 2.6,
+          life: 0.26,
+          size: 1.8 + run.rng() * 2.2,
+          color: "#FFF2D8",
+          shape: "circle",
+          alpha: 0.74
+        });
+      }
+      if (run.suction >= 1) {
+        run.suction = 0;
+        run.suctionTarget = null;
+        if (spot.layers > 1) {
+          spot.layers -= 1;
+          spot.pull = 0;
+          run.score += 35;
+          addFloater(spot.x, spot.y - 20, "外层吸出 +35", theme().gold);
+          spawnSparkle(spot.x, spot.y, "#F0C98D", 5);
+          sound("pop", 0.82);
+          haptic("light");
+          showRunHint("外层吸出来了，再吸一次", 2);
+        } else {
+          run.hand.active = false;
+          extractSpot(spot, "suction");
+        }
+      }
     }
 
     function updateTweezerPull() {
@@ -1136,6 +1384,15 @@
           vr: (run.rng() - 0.5) * 8
         });
       }
+      run.peelFlash = {
+        x: mask.x,
+        y: mask.y,
+        r: mask.r,
+        seed: mask.seed,
+        life: 0.95,
+        max: 0.95,
+        count: ids.length
+      };
       run.mask = null;
       run.hand.rubbing = false;
       addFloater(mask.x, mask.y - 32, "整片导出 +" + (run.score - before), theme().accent);
@@ -1162,11 +1419,31 @@
       if ((source === "extractor" || source === "tweezers") && spot.soft < 0.32) {
         run.redness = clamp(run.redness + (source === "tweezers" ? 0.018 : 0.036), 0, 1);
       }
+      if (spot.type === "pimple") {
+        run.redness = clamp(run.redness + 0.05, 0, 1);
+        run.shake = Math.max(run.shake, 0.5);
+      } else if (spot.type === "hair" && spot.soft < 0.32) {
+        run.redness = clamp(run.redness + 0.012, 0, 1);
+      } else if (source === "wipe") {
+        run.redness = Math.max(0, run.redness - 0.015);
+        run.shake = Math.max(run.shake, 0.12);
+      } else {
+        run.shake = Math.max(run.shake, spot.type === "deep" ? 0.32 : 0.2);
+      }
       run.combo += 1;
       run.comboTimer = 7.5;
       run.maxCombo = Math.max(run.maxCombo, run.combo);
       const multiplier = 1 + Math.min(9, run.combo - 1) * 0.08;
-      const sourceFactor = source === "mask" ? 0.88 : source === "tweezers" ? 1.04 : 1;
+      const sourceFactor =
+        source === "mask"
+          ? 0.88
+          : source === "tweezers"
+            ? 1.06
+            : source === "suction"
+              ? 0.96
+              : source === "wipe"
+                ? 0.94
+                : 1;
       const points = Math.round(spot.info.base * sourceFactor * multiplier);
       run.score += points;
       addFloater(spot.x, spot.y - 19, "+" + points, run.combo >= 5 ? theme().gold : theme().ink);
@@ -1176,7 +1453,12 @@
       spawnExtraction(spot, source);
       if (!config.batch) {
         const popPower = clamp(0.75 + run.combo * 0.05, 0.8, 1.3);
-        sound("pop", popPower);
+        let soundName = "pop";
+        if (spot.type === "pimple") soundName = "pimple";
+        else if (spot.type === "hair") soundName = "pluck";
+        else if (source === "wipe") soundName = "wipe";
+        else if (spot.type === "sebum") soundName = "squish";
+        sound(soundName, popPower);
         if (run.combo > 0 && run.combo % 4 === 0) {
           setImmediateSafe(function () { sound("combo"); }, 45);
         }
@@ -1187,12 +1469,60 @@
     }
 
     function spawnExtraction(spot, source) {
-      const colors = spot.type === "whitehead" || spot.type === "milia"
-        ? ["#FFF4DD", "#EBD0AB", "#F8E7CE"]
-        : spot.type === "glitter"
-          ? ["#F3C75F", "#FFF0AA", "#D69A3B"]
-          : ["#A66F43", "#D5A062", "#8B5A37"];
-      const count = source === "mask" ? 4 : spot.type === "glitter" ? 11 : 7;
+      if (spot.type === "hair") {
+        for (let i = 0; i < 4; i += 1) {
+          spawnParticle({
+            x: spot.x + (run.rng() - 0.5) * 6,
+            y: spot.y + (run.rng() - 0.5) * 4,
+            vx: (run.rng() - 0.3) * 70,
+            vy: -58 - run.rng() * 55,
+            gravity: 190,
+            life: 0.7 + run.rng() * 0.4,
+            size: 13 + run.rng() * 8,
+            color: i === 0 ? "#2E231D" : "#5D4636",
+            shape: "hair",
+            alpha: 0.96,
+            rot: -0.4 + run.rng() * 0.8,
+            vr: (run.rng() - 0.5) * 7
+          });
+        }
+        spawnParticle({
+          x: spot.x,
+          y: spot.y,
+          vx: 8,
+          vy: -34,
+          gravity: 140,
+          life: 0.55,
+          size: 4,
+          color: "#FFF6E8",
+          shape: "drop",
+          alpha: 0.9,
+          vr: 3
+        });
+        spawnSparkle(spot.x, spot.y, "#FFF2D4", 4);
+        return;
+      }
+
+      let colors;
+      let shape = "blob";
+      let count = source === "mask" ? 4 : 7;
+      if (spot.type === "whitehead" || spot.type === "milia") {
+        colors = ["#FFF4DD", "#EBD0AB", "#F8E7CE"];
+      } else if (spot.type === "glitter") {
+        colors = ["#F3C75F", "#FFF0AA", "#D69A3B"];
+        shape = "spark";
+        count = source === "mask" ? 4 : 11;
+      } else if (spot.type === "pimple") {
+        colors = ["#E25A46", "#FFE7CE", "#AC362E", "#FFF3DF"];
+        count = source === "mask" ? 4 : 12;
+      } else if (spot.type === "sebum") {
+        colors = ["#F0C766", "#FFE8A6", "#D49A34"];
+        shape = "drop";
+        count = source === "mask" ? 3 : 9;
+      } else {
+        colors = ["#A66F43", "#D5A062", "#8B5A37"];
+        if (spot.type === "deep") count = source === "mask" ? 4 : 9;
+      }
       for (let i = 0; i < count; i += 1) {
         const angle = -Math.PI * (0.16 + run.rng() * 0.68);
         const speed = 32 + run.rng() * 68;
@@ -1203,14 +1533,30 @@
           vy: Math.sin(angle) * speed - 18,
           gravity: 150,
           life: 0.55 + run.rng() * 0.4,
-          size: 3 + run.rng() * 4.5,
+          size: (spot.type === "pimple" ? 4 : 3) + run.rng() * 4.8,
           color: colors[i % colors.length],
-          shape: spot.type === "glitter" ? "spark" : "blob",
+          shape: shape,
           alpha: 0.95,
           vr: (run.rng() - 0.5) * 12
         });
       }
-      spawnSparkle(spot.x, spot.y, "#FFF2D4", spot.type === "glitter" ? 8 : 4);
+      if (spot.type === "pimple") {
+        spawnParticle({
+          x: spot.x,
+          y: spot.y,
+          vx: 0,
+          vy: -36,
+          gravity: 120,
+          life: 0.62,
+          size: 10,
+          color: "#FFF0D8",
+          shape: "ring",
+          alpha: 0.8
+        });
+        spawnSparkle(spot.x, spot.y, "#FFE8D0", 7);
+      } else {
+        spawnSparkle(spot.x, spot.y, "#FFF2D4", spot.type === "glitter" ? 9 : 4);
+      }
       if (source !== "mask" && run.combo > 0 && run.combo % 4 === 0) {
         spawnSparkle(spot.x, spot.y - 8, "#F4D58B", 5);
       }
@@ -1278,7 +1624,9 @@
         run.hand.active = false;
         run.pressureTarget = null;
         run.pressure = 0;
-        showRunHint("最后一颗也出来了。让皮肤休息一下，准备进入修护", 3.2);
+        run.suctionTarget = null;
+        run.suction = 0;
+        showRunHint("全部清完了。接下来冷敷、爽肤、修护", 3.2);
         spawnSparkle(view.w * 0.5, stageRect().y + stageRect().h * 0.45, "#FFE7B4", 16);
         sound("sparkle");
         stateDirty = true;
@@ -1287,6 +1635,7 @@
 
     function switchTool(tool) {
       if (!run || run.phase !== 1 || run.cleanDone) return;
+      if (!["extractor", "needle", "tweezers", "mask", "suction", "wipe"].includes(tool)) return;
       if (run.tool === tool) return;
       if (tool === "mask" && run.maskCooldown > 0 && !run.mask) {
         showRunHint("导出膜还需等待 " + Math.ceil(run.maskCooldown) + " 秒", 1.8);
@@ -1296,14 +1645,18 @@
       run.tool = tool;
       run.pressure = 0;
       run.pressureTarget = null;
+      run.suction = 0;
+      run.suctionTarget = null;
       run.hand.targetId = null;
       run.hand.rubbing = false;
       run.hand.active = false;
       const hints = {
-        extractor: "按住黑头或已开口的白头，等它慢慢出来",
-        needle: "轻点白头，给它开一个很小很小的口",
-        tweezers: "按住小角栓，再向上轻提",
-        mask: "在成片的黑头上贴一片导出膜，再来回揉开"
+        extractor: "按住黑头、开口白头或红痘，等圆环走满",
+        needle: "轻点白头或红肿痘，先开一个小口",
+        tweezers: "按住米粒粒或杂毛，向上拔出来",
+        mask: "贴在成片黑头上，来回揉开后整片揭掉",
+        suction: "吸管按住黑头、深层、星屑或油脂粒，慢吸出来",
+        wipe: "湿巾擦过油脂粒，也能带走表面油光"
       };
       showRunHint(hints[tool] || run.caseDef.tip, 2.3);
       sound("tap");
@@ -1324,7 +1677,7 @@
       run.phasePulse = 1;
       run.warmZones.length = 0;
       run.hand.active = false;
-      showRunHint(run.caseDef.tip || "对准角栓，缓慢按住挤压器", 3.3);
+      showRunHint("按住黑头让圆环走满；白头先用微针开口，再换挤压器", 3.3);
       sound("sparkle");
       haptic("light");
       stateDirty = true;
@@ -1333,20 +1686,21 @@
     function advanceToCare() {
       if (!run || run.phase !== 1) return;
       if (!allCleared()) {
-        showRunHint("还有几颗小住客没离开，再耐心看看", 2);
+        showRunHint("还有角栓没清掉，再检查一遍", 2);
         sound("error");
         return;
       }
       run.phase = 2;
       run.careStep = 0;
-      run.tool = "toner";
+      run.tool = "cold";
       run.phasePulse = 1;
+      run.coldGrid.fill(0);
       run.tonerGrid.fill(0);
       run.creamGrid.fill(0);
       run.mask = null;
       run.hand.active = false;
-      showRunHint("用爽肤棉轻轻擦过整片皮肤，安抚刚刚清理过的小毛孔", 3.3);
-      sound("water");
+      showRunHint("01 冷敷：用冷敷棉扫过整片皮肤，先把泛红压下去", 3.3);
+      sound("cold");
       stateDirty = true;
     }
 
@@ -1356,9 +1710,11 @@
       if (y < stage.y - 12 || y > stage.y + stage.h + 20) return;
       const step = run.careStep;
       const grid = careGrid(step);
-      const radius = (step === 0 ? 57 : 61) * view.u;
+      const radius = (step === 0 ? 59 : step === 1 ? 57 : 61) * view.u;
       const cellW = stage.w / GRID_COLS;
       const cellH = stage.h / GRID_ROWS;
+      const colors = ["#D9F1F5", "#E1F2EF", "#FFE8D1"];
+      const shapes = ["ice", "drop", "blob"];
       let added = 0;
       for (let row = 0; row < GRID_ROWS; row += 1) {
         for (let col = 0; col < GRID_COLS; col += 1) {
@@ -1374,13 +1730,13 @@
                 x: cx + (run.rng() - 0.5) * 26,
                 y: cy + (run.rng() - 0.5) * 20,
                 vx: (run.rng() - 0.5) * 16,
-                vy: step === 0 ? -8 - run.rng() * 14 : -3 - run.rng() * 8,
-                gravity: step === 0 ? 22 : 4,
+                vy: step === 0 ? -4 - run.rng() * 10 : step === 1 ? -8 - run.rng() * 14 : -3 - run.rng() * 8,
+                gravity: step === 1 ? 22 : 4,
                 life: 0.55 + run.rng() * 0.45,
-                size: step === 0 ? 3 + run.rng() * 4 : 5 + run.rng() * 5,
-                color: step === 0 ? "#E1F2EF" : "#FFE8D1",
-                shape: step === 0 ? "drop" : "blob",
-                alpha: step === 0 ? 0.8 : 0.62,
+                size: step === 0 ? 3.5 + run.rng() * 4 : step === 1 ? 3 + run.rng() * 4 : 5 + run.rng() * 5,
+                color: colors[step],
+                shape: shapes[step],
+                alpha: step === 0 ? 0.75 : step === 1 ? 0.8 : 0.62,
                 vr: (run.rng() - 0.5) * 3
               });
             }
@@ -1392,7 +1748,7 @@
         run.trail.push({
           x: x,
           y: y,
-          type: step === 0 ? "toner" : "cream",
+          type: step === 0 ? "cold" : step === 1 ? "toner" : "cream",
           life: 0.72,
           max: 0.72,
           size: radius * 0.72
@@ -1401,7 +1757,7 @@
       }
       if (time - run.lastWaterSound > 0.85 && (force || added > 0)) {
         run.lastWaterSound = time;
-        sound("water");
+        sound(step === 0 ? "cold" : step === 1 ? "water" : "tap");
       }
       stateDirty = true;
     }
@@ -1411,16 +1767,29 @@
       const coverage = careCoverage(run.careStep);
       const target = careTarget();
       if (coverage < target) {
-        showRunHint(run.careStep === 0 ? "再轻擦一会儿，让每一寸都喝到水" : "修护乳还没涂匀，再推开一点", 2);
+        const messages = ["冷敷棉还没铺满，再扫一遍", "爽肤棉还没擦匀，再扫一遍", "修护乳还没推开，再涂一点"];
+        showRunHint(messages[run.careStep] || messages[2], 2);
         sound("error");
         return;
       }
       if (run.careStep === 0) {
         run.careStep = 1;
+        run.tool = "toner";
+        run.hand.active = false;
+        run.trail.length = 0;
+        showRunHint("02 爽肤：换爽肤棉，擦过整片皮肤", 3);
+        sound("water");
+        addFloater(view.w * 0.5, stageRect().y + 40, "冷敷完成", theme().olive);
+        haptic("light");
+        stateDirty = true;
+        return;
+      }
+      if (run.careStep === 1) {
+        run.careStep = 2;
         run.tool = "cream";
         run.hand.active = false;
         run.trail.length = 0;
-        showRunHint("很好。现在用指腹把修护乳轻轻推开，把水分留住", 3);
+        showRunHint("03 修护：把修护乳在脸上推开", 3);
         sound("tap");
         addFloater(view.w * 0.5, stageRect().y + 40, "爽肤完成", theme().olive);
         haptic("light");
@@ -1434,6 +1803,11 @@
       if (!run) return;
       run.elapsed += dt;
       if (run.phasePulse > 0) run.phasePulse = Math.max(0, run.phasePulse - dt * 1.8);
+      if (run.shake > 0) run.shake = Math.max(0, run.shake - dt * 2.8);
+      if (run.peelFlash) {
+        run.peelFlash.life -= dt;
+        if (run.peelFlash.life <= 0) run.peelFlash = null;
+      }
       if (run.comboTimer > 0) {
         run.comboTimer = Math.max(0, run.comboTimer - dt);
         if (run.comboTimer === 0) run.combo = 0;
@@ -1475,7 +1849,7 @@
                   spawnSparkle(spot.x, spot.y, "#F0C98D", 4);
                   sound("pop", 0.8);
                   haptic("light");
-                  showRunHint("还有一层。调整呼吸，再按住一次", 2);
+                  showRunHint("还有一层，再按住一次", 2);
                 } else {
                   run.hand.active = false;
                   extractSpot(spot, "extractor");
@@ -1508,10 +1882,12 @@
             }
             if (run.mask.rub >= 1) peelMask();
           }
+        } else if (run.tool === "suction" && hand.down && run.suctionTarget) {
+          updateSuction(dt);
         }
       } else if (run.phase === 2) {
         if (hand.down && run.hand.active) markCareAt(hand.x, hand.y, false);
-        const rate = 0.055 * (1 + save.profile.upgrades.calm * 0.16);
+        const rate = (run.careStep === 0 ? 0.11 : 0.055) * (1 + save.profile.upgrades.calm * 0.16);
         run.redness = Math.max(0, run.redness - dt * rate);
       }
 
@@ -1522,6 +1898,10 @@
       for (let i = run.trail.length - 1; i >= 0; i -= 1) {
         run.trail[i].life -= dt;
         if (run.trail[i].life <= 0) run.trail.splice(i, 1);
+      }
+      for (let i = run.wipeTrails.length - 1; i >= 0; i -= 1) {
+        run.wipeTrails[i].life -= dt;
+        if (run.wipeTrails[i].life <= 0) run.wipeTrails.splice(i, 1);
       }
       for (let i = run.floaters.length - 1; i >= 0; i -= 1) {
         const floater = run.floaters[i];
@@ -1584,9 +1964,10 @@
       const p = save.profile;
       const total = run.spots.length;
       const avgSoft = averageSoftness();
-      const tonerCov = careCoverage(0);
-      const creamCov = careCoverage(1);
-      const careBonus = Math.round((tonerCov + creamCov) * 160);
+      const coldCov = careCoverage(0);
+      const tonerCov = careCoverage(1);
+      const creamCov = careCoverage(2);
+      const careBonus = Math.round((coldCov + tonerCov + creamCov) * 120);
       const softBonus = Math.round(avgSoft * 260);
       const timeBonus = Math.max(0, Math.round((125 - Math.min(run.elapsed, 125)) * 1.15));
       const redPenalty = Math.min(60, Math.round(run.redness * 180));
@@ -1639,7 +2020,13 @@
       p.totalSpots += total;
       p.totalSeconds += run.elapsed;
       p.bestCombo = Math.max(p.bestCombo || 0, run.maxCombo);
-      if (stars === 3 || (run.phase === 2 && careCoverage(0) >= careTarget() && careCoverage(1) >= careTarget())) {
+      if (
+        stars === 3 ||
+        (run.phase === 2 &&
+          coldCov >= careTarget() &&
+          tonerCov >= careTarget() &&
+          creamCov >= careTarget())
+      ) {
         p.perfectCount += 1;
       }
       const specimen = pickSpecimen(def.pool || C.SPECIMENS.map(function (item) { return item.id; }));
@@ -1655,13 +2042,13 @@
       p.xp += xp;
       const newAchievements = checkAchievements(score, avgSoft);
       let rating = "B";
-      let ratingText = "完成一次干净的清洁";
+      let ratingText = "完成了，下次会更顺";
       if (score >= thresholds[2]) {
         rating = "S";
-        ratingText = "毛孔在轻轻呼吸";
+        ratingText = "清得干净，节奏也稳";
       } else if (score >= thresholds[1]) {
         rating = "A";
-        ratingText = "温柔而准确的手感";
+        ratingText = "工具用对了，速度不错";
       }
       const levelBefore = C.levelInfo(p.xp - xp);
       const levelAfter = C.levelInfo(p.xp);
@@ -1686,6 +2073,7 @@
         maxCombo: run.maxCombo,
         elapsed: run.elapsed,
         softness: avgSoft,
+        coldCoverage: coldCov,
         tonerCoverage: tonerCov,
         creamCoverage: creamCov,
         redness: run.redness,
@@ -1782,7 +2170,7 @@
       hits = [];
       down = null;
       audio.setMuted(false);
-      showToast("手账已经翻到全新的一页");
+      showToast("进度已清空");
       sound("sparkle");
       commit();
     }
@@ -1792,9 +2180,9 @@
       if (!result) return [];
       const replay = result.mode === "case" ? function () { startCase(result.caseId); } : result.mode === "daily" ? startDaily : function () { startZen(result.scene); };
       return [
-        { id: "result-home", label: "返回事务所", onClick: function () { sound("tap"); setScreen("home"); } },
-        { id: "result-replay", label: "再护理一次", onClick: replay },
-        { id: "result-album", label: "查看图鉴", onClick: function () { sound("tap"); setScreen("album"); } }
+        { id: "result-home", label: "返回首页", onClick: function () { sound("tap"); setScreen("home"); } },
+        { id: "result-replay", label: "再玩一次", onClick: replay },
+        { id: "result-album", label: "看图鉴", onClick: function () { sound("tap"); setScreen("album"); } }
       ];
     }
 
@@ -1831,6 +2219,8 @@
     }
 
     function wrapLines(value, maxWidth, size, weight, serif) {
+      const noLineStart = "，。、；：！？）》」』】…％%·";
+      const noLineEnd = "（《「『【￥";
       const paragraphs = String(value).split("\n");
       const lines = [];
       ctx.font = font(size, weight, serif);
@@ -1841,10 +2231,19 @@
         }
         let line = "";
         for (let i = 0; i < paragraph.length; i += 1) {
-          const next = line + paragraph[i];
+          const ch = paragraph[i];
+          const next = line + ch;
           if (line && ctx.measureText(next).width > maxWidth) {
-            lines.push(line);
-            line = paragraph[i];
+            if (noLineStart.indexOf(ch) !== -1 && line.length > 1) {
+              lines.push(line.slice(0, -1));
+              line = line.slice(-1) + ch;
+            } else if (noLineEnd.indexOf(line.slice(-1)) !== -1 && line.length > 1) {
+              lines.push(line.slice(0, -1));
+              line = line.slice(-1) + ch;
+            } else {
+              lines.push(line);
+              line = ch;
+            }
           } else {
             line = next;
           }
@@ -1872,13 +2271,13 @@
     }
 
     function rrFill(x, y, w, h, r, fill) {
-      rrPath(ctx, x, y, w, h, r);
+      rrPath(ctx, x, y, w, h, Math.min(r == null ? 0 : r, 2.5));
       ctx.fillStyle = fill;
       ctx.fill();
     }
 
     function rrStroke(x, y, w, h, r, stroke, lineWidth) {
-      rrPath(ctx, x, y, w, h, r);
+      rrPath(ctx, x, y, w, h, Math.min(r == null ? 0 : r, 2.5));
       ctx.strokeStyle = stroke;
       ctx.lineWidth = lineWidth || 1;
       ctx.stroke();
@@ -2280,6 +2679,54 @@
         ctx.lineTo(2, -5);
         ctx.lineTo(2, 0);
         ctx.stroke();
+      } else if (name === "suction") {
+        ctx.moveTo(-6, -9);
+        ctx.lineTo(3, -9);
+        ctx.quadraticCurveTo(7, -9, 7, -4);
+        ctx.lineTo(7, 1);
+        ctx.lineTo(1, 1);
+        ctx.lineTo(1, 10);
+        ctx.lineTo(-1.5, 10);
+        ctx.lineTo(-1.5, 1);
+        ctx.lineTo(-6, -2);
+        ctx.closePath();
+        ctx.moveTo(0, -9);
+        ctx.lineTo(0, 1);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(10, 5, 1.6, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (name === "wipe") {
+        ctx.moveTo(-9, -6);
+        ctx.lineTo(6, -8);
+        ctx.lineTo(9, 5);
+        ctx.lineTo(-6, 8);
+        ctx.closePath();
+        ctx.moveTo(-5, -2);
+        ctx.quadraticCurveTo(0, -5, 5, -2);
+        ctx.moveTo(-4, 3);
+        ctx.quadraticCurveTo(1, 0, 6, 3);
+        ctx.stroke();
+      } else if (name === "cold") {
+        ctx.moveTo(0, -9);
+        ctx.lineTo(0, 9);
+        ctx.moveTo(-8, -4.5);
+        ctx.lineTo(8, 4.5);
+        ctx.moveTo(-8, 4.5);
+        ctx.lineTo(8, -4.5);
+        ctx.moveTo(-3, -6);
+        ctx.lineTo(0, -3);
+        ctx.lineTo(3, -6);
+        ctx.moveTo(-3, 6);
+        ctx.lineTo(0, 3);
+        ctx.lineTo(3, 6);
+        ctx.stroke();
+      } else if (name === "pause") {
+        ctx.moveTo(-4, -7);
+        ctx.lineTo(-4, 7);
+        ctx.moveTo(4, -7);
+        ctx.lineTo(4, 7);
+        ctx.stroke();
       } else if (name === "trash") {
         ctx.moveTo(-8, -6);
         ctx.lineTo(8, -6);
@@ -2637,6 +3084,143 @@
         ctx.fill();
         drawSparkShape(24, -19, 5, "#D5AA62", 0.92);
         drawSparkShape(29, 5, 3.5, "#D5AA62", 0.8);
+      } else if (shape === "ruby") {
+        const gradient = ctx.createLinearGradient(-22, -24, 22, 24);
+        gradient.addColorStop(0, "#FFD4C8");
+        gradient.addColorStop(0.35, specimen.color);
+        gradient.addColorStop(1, "#6E1F22");
+        ctx.fillStyle = gradient;
+        ctx.beginPath();
+        ctx.moveTo(0, -27);
+        ctx.lineTo(19, -12);
+        ctx.lineTo(24, 8);
+        ctx.lineTo(6, 25);
+        ctx.lineTo(-14, 20);
+        ctx.lineTo(-23, 1);
+        ctx.lineTo(-16, -17);
+        ctx.closePath();
+        ctx.fill();
+        ctx.shadowColor = "transparent";
+        ctx.strokeStyle = rgba("#FFE2D7", 0.55);
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(0, -27);
+        ctx.lineTo(-4, -3);
+        ctx.lineTo(24, 8);
+        ctx.moveTo(-4, -3);
+        ctx.lineTo(-23, 1);
+        ctx.moveTo(-4, -3);
+        ctx.lineTo(6, 25);
+        ctx.stroke();
+        ctx.fillStyle = rgba("#FFFFFF", 0.58);
+        ctx.beginPath();
+        ctx.ellipse(-11, -12, 4, 8, -0.4, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (shape === "bubble") {
+        const gradient = ctx.createRadialGradient(-11, -13, 2, 0, 0, 29);
+        gradient.addColorStop(0, "#FFFDF5");
+        gradient.addColorStop(0.5, specimen.color);
+        gradient.addColorStop(1, "#C18A3D");
+        ctx.fillStyle = gradient;
+        ctx.beginPath();
+        ctx.arc(0, 0, 25, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.shadowColor = "transparent";
+        ctx.strokeStyle = rgba("#8E5B29", 0.34);
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(10, 7, 9, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = rgba("#FFFFFF", 0.78);
+        ctx.beginPath();
+        ctx.ellipse(-11, -12, 7, 4, -0.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = rgba("#FFF5D4", 0.66);
+        ctx.beginPath();
+        ctx.arc(13, 10, 2.6, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (shape === "thread") {
+        const gradient = ctx.createLinearGradient(-24, -24, 24, 24);
+        gradient.addColorStop(0, specimen.accent);
+        gradient.addColorStop(0.55, specimen.color);
+        gradient.addColorStop(1, "#9A6A25");
+        ctx.strokeStyle = gradient;
+        ctx.lineWidth = 8.5;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(-18, 19);
+        ctx.bezierCurveTo(-4, 14, 12, 10, -8, 4);
+        ctx.bezierCurveTo(-25, -2, 2, -8, 2, -17);
+        ctx.bezierCurveTo(2, -24, 16, -24, 20, -16);
+        ctx.stroke();
+        ctx.shadowColor = "transparent";
+        ctx.strokeStyle = rgba("#FFF4CC", 0.7);
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-14, 16);
+        ctx.bezierCurveTo(-2, 11, 9, 8, -6, 3);
+        ctx.stroke();
+      } else if (shape === "drop") {
+        const gradient = ctx.createLinearGradient(-16, -28, 18, 26);
+        gradient.addColorStop(0, specimen.accent);
+        gradient.addColorStop(0.46, specimen.color);
+        gradient.addColorStop(1, "#9B651E");
+        ctx.fillStyle = gradient;
+        ctx.beginPath();
+        ctx.moveTo(0, -28);
+        ctx.bezierCurveTo(8, -12, 25, 2, 19, 16);
+        ctx.bezierCurveTo(13, 28, -13, 28, -19, 16);
+        ctx.bezierCurveTo(-25, 2, -8, -12, 0, -28);
+        ctx.fill();
+        ctx.shadowColor = "transparent";
+        ctx.fillStyle = rgba("#FFFBE6", 0.72);
+        ctx.beginPath();
+        ctx.ellipse(-8, 6, 5, 10, 0.35, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = rgba("#8F5B1D", 0.3);
+        ctx.beginPath();
+        ctx.arc(6, 14, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (shape === "curl") {
+        ctx.strokeStyle = specimen.color;
+        ctx.lineWidth = 7;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(-8, 24);
+        ctx.bezierCurveTo(-6, 8, -1, -2, 5, -8);
+        ctx.bezierCurveTo(13, -16, 25, -18, 23, -8);
+        ctx.bezierCurveTo(21, 1, 8, 0, 3, -10);
+        ctx.stroke();
+        ctx.shadowColor = "transparent";
+        ctx.strokeStyle = specimen.accent;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-5, 20);
+        ctx.bezierCurveTo(-3, 7, 2, -3, 8, -9);
+        ctx.stroke();
+        ctx.fillStyle = "#FFF7EA";
+        ctx.beginPath();
+        ctx.ellipse(-8, 21, 4.5, 3.5, 0.3, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (shape === "moss") {
+        const gradient = ctx.createRadialGradient(-10, -12, 2, 0, 0, 30);
+        gradient.addColorStop(0, specimen.accent);
+        gradient.addColorStop(0.5, specimen.color);
+        gradient.addColorStop(1, "#263E2C");
+        ctx.fillStyle = gradient;
+        ctx.beginPath();
+        ctx.moveTo(-17, 12);
+        ctx.bezierCurveTo(-27, -5, -13, -25, 2, -22);
+        ctx.bezierCurveTo(18, -23, 28, -5, 20, 13);
+        ctx.bezierCurveTo(10, 27, -11, 27, -17, 12);
+        ctx.fill();
+        ctx.shadowColor = "transparent";
+        ctx.fillStyle = rgba("#D9E9C8", 0.5);
+        [[-9, -8, 3.2], [5, -11, 2.6], [11, 2, 3], [-3, 8, 2.4], [-13, 7, 2]].forEach(function (dot) {
+          ctx.beginPath();
+          ctx.arc(dot[0], dot[1], dot[2], 0, Math.PI * 2);
+          ctx.fill();
+        });
       }
       ctx.restore();
       ctx.restore();
@@ -2675,37 +3259,22 @@
       const t = theme();
       ctx.fillStyle = t.paper;
       ctx.fillRect(0, 0, view.w, view.h);
-      const warm = ctx.createRadialGradient(view.w * 0.84, view.h * 0.02, 8, view.w * 0.84, view.h * 0.02, view.h * 0.72);
-      warm.addColorStop(0, rgba(t.paper2, 0.9));
-      warm.addColorStop(0.48, rgba(t.paper2, 0.25));
-      warm.addColorStop(1, rgba(t.paper2, 0));
-      ctx.fillStyle = warm;
+      const wash = ctx.createLinearGradient(0, 0, 0, view.h);
+      wash.addColorStop(0, rgba(t.card, 0.6));
+      wash.addColorStop(0.42, rgba(t.paper, 0));
+      wash.addColorStop(1, rgba(t.paper2, 0.5));
+      ctx.fillStyle = wash;
       ctx.fillRect(0, 0, view.w, view.h);
-      const cool = ctx.createRadialGradient(view.w * 0.08, view.h * 0.98, 5, view.w * 0.08, view.h * 0.98, view.h * 0.55);
-      cool.addColorStop(0, rgba(t.accentSoft, 0.42));
-      cool.addColorStop(1, rgba(t.accentSoft, 0));
-      ctx.fillStyle = cool;
-      ctx.fillRect(0, 0, view.w, view.h);
-      ctx.save();
-      ctx.strokeStyle = rgba(t.accent, 0.065);
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.arc(view.w + 32, view.h * 0.06, 118, Math.PI * 0.7, Math.PI * 1.72);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(-28, view.h * 0.86, 98, -Math.PI * 0.48, Math.PI * 0.42);
-      ctx.stroke();
-      ctx.restore();
       for (let i = 0; i < PAPER_DOTS.length; i += 1) {
         const dot = PAPER_DOTS[i];
-        ctx.fillStyle = rgba(t.ink, dot.alpha);
+        ctx.fillStyle = rgba(t.ink, dot.alpha * 0.7);
         ctx.beginPath();
-        ctx.arc(dot.x * view.w, dot.y * view.h, dot.r, 0, Math.PI * 2);
+        ctx.arc(dot.x * view.w, dot.y * view.h, dot.r * 0.75, 0, Math.PI * 2);
         ctx.fill();
       }
     }
 
-    function drawSceneImage(sceneKey, x, y, w, h, radius, focusX, focusY) {
+    function drawSceneImage(sceneKey, x, y, w, h, radius, focusX, focusY, zoom) {
       const scene = C.SCENES[sceneKey] || C.SCENES.nose;
       const img = images[sceneKey];
       const t = theme();
@@ -2724,7 +3293,7 @@
       const imgW = img && (img.naturalWidth || img.width);
       const imgH = img && (img.naturalHeight || img.height);
       if (img && imgW > 0 && imgH > 0 && img.complete !== false) {
-        const scale = Math.max(w / imgW, h / imgH);
+        const scale = Math.max(w / imgW, h / imgH) * (zoom || 1);
         const sourceW = w / scale;
         const sourceH = h / scale;
         const sx = clamp(fx * imgW - sourceW / 2, 0, imgW - sourceW);
@@ -2743,73 +3312,92 @@
         ctx.fillStyle = glow;
         ctx.fillRect(x, y, w, h);
       }
+      const depth = ctx.createLinearGradient(0, y, 0, y + h);
+      depth.addColorStop(0, "rgba(26,14,10,0.22)");
+      depth.addColorStop(0.16, "rgba(26,14,10,0)");
+      depth.addColorStop(0.82, "rgba(26,14,10,0)");
+      depth.addColorStop(1, "rgba(26,14,10,0.24)");
+      ctx.fillStyle = depth;
+      ctx.fillRect(x, y, w, h);
+      ctx.restore();
+    }
+
+    function drawPoreTexture(sceneKey, alpha, scale) {
+      const field = PORE_FIELDS[sceneKey] || PORE_FIELDS.nose;
+      const strength = alpha == null ? 0.9 : alpha;
+      const size = scale || 1;
+      ctx.save();
+      field.forEach(function (p) {
+        const x = p.x * view.w;
+        const y = p.y * view.h;
+        const r = p.r * size * view.u;
+        ctx.globalAlpha = strength * 0.32;
+        ctx.fillStyle = "rgba(54,28,18,0.85)";
+        ctx.beginPath();
+        ctx.ellipse(x, y + r * 0.34, r * 1.28, r * 0.92, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = strength;
+        const grad = ctx.createRadialGradient(x - r * 0.34, y - r * 0.38, r * 0.06, x, y, r);
+        grad.addColorStop(0, p.color);
+        grad.addColorStop(0.7, p.color);
+        grad.addColorStop(1, "rgba(45,24,16,0.72)");
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.ellipse(x, y, r, r * 0.9, (p.rot % 0.6) - 0.3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = strength * 0.7;
+        ctx.fillStyle = "rgba(255,247,230,0.82)";
+        ctx.beginPath();
+        ctx.ellipse(x - r * 0.3, y - r * 0.36, r * 0.28, r * 0.17, -0.5, 0, Math.PI * 2);
+        ctx.fill();
+      });
       ctx.restore();
     }
 
     function drawHeader() {
       const t = theme();
       const top = view.safeTop;
-      const headerH = top + 66;
-      const grad = ctx.createLinearGradient(0, 0, 0, headerH);
-      grad.addColorStop(0, rgba(t.paper, 0.98));
-      grad.addColorStop(1, rgba(t.paper, 0.92));
-      ctx.fillStyle = grad;
+      const headerH = top + 52;
+      ctx.fillStyle = t.paper;
       ctx.fillRect(0, 0, view.w, headerH);
-      text("澄净事务所", 20, top + 29, 19, t.ink, 600, true);
-      text(spaced("PORE ATELIER"), 21, top + 47, 7.5, t.muted, 500, false);
-      const coinW = 78;
-      const coinX = view.w - coinW - 18;
-      rrFill(coinX, top + 14, coinW, 34, 17, rgba(t.card, 0.88));
-      rrStroke(coinX, top + 14, coinW, 34, 17, t.line, 1);
-      drawIcon("coin", coinX + 19, top + 31, 16, t.accent);
-      text(save.profile.coins, coinX + 34, top + 31.5, 12.5, t.ink, 600, false, "left", "middle");
-      addHit(coinX, top + 10, coinW, 42, "header-coins", "净肤币", function () {
+      ctx.fillStyle = t.accent;
+      ctx.fillRect(16, top + 17, 5, 17);
+      text("澄净事务所", 29, top + 30.5, 18, t.ink, 600, true, "left", "middle");
+      text("净肤币 " + save.profile.coins, view.w - 16, top + 30, 11.5, t.muted, 500, false, "right", "middle");
+      addHit(view.w - 122, top + 9, 112, 38, "header-coins", "净肤币", function () {
         sound("tap");
         setScreen("shop");
       });
-      ctx.strokeStyle = t.line;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(18, headerH);
-      ctx.lineTo(view.w - 18, headerH);
-      ctx.stroke();
+      ctx.fillStyle = rgba(t.ink, 0.22);
+      ctx.fillRect(0, headerH - 1, view.w, 1);
       return headerH;
     }
 
     function drawBottomNav() {
       const t = theme();
-      const navH = 64 + view.safeBottom;
+      const navH = 48 + view.safeBottom;
       const top = view.h - navH;
-      const shadow = ctx.createLinearGradient(0, top - 18, 0, top);
-      shadow.addColorStop(0, rgba(t.ink, 0));
-      shadow.addColorStop(1, rgba(t.ink, 0.055));
-      ctx.fillStyle = shadow;
-      ctx.fillRect(0, top - 18, view.w, 18);
-      ctx.fillStyle = rgba(t.card, 0.97);
+      ctx.fillStyle = t.paper;
       ctx.fillRect(0, top, view.w, navH);
-      ctx.strokeStyle = t.line;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(0, top + 0.5);
-      ctx.lineTo(view.w, top + 0.5);
-      ctx.stroke();
+      ctx.fillStyle = rgba(t.ink, 0.22);
+      ctx.fillRect(0, top, view.w, 1);
 
       const items = [
-        { id: "home", label: "今日", icon: "home" },
-        { id: "cases", label: "预约簿", icon: "cases" },
-        { id: "album", label: "图鉴", icon: "album" },
-        { id: "shop", label: "护肤间", icon: "shop" },
-        { id: "journal", label: "手账", icon: "journal" }
+        { id: "home", label: "今日" },
+        { id: "cases", label: "预约簿" },
+        { id: "album", label: "图鉴" },
+        { id: "shop", label: "护肤间" },
+        { id: "journal", label: "手账" }
       ];
       const slot = view.w / items.length;
       items.forEach(function (item, index) {
         const cx = slot * (index + 0.5);
         const active = ui.screen === item.id || (ui.screen === "result" && item.id === "home");
+        text(item.label, cx, top + 25, 12.5, active ? t.ink : t.muted, active ? 600 : 400, active, "center", "middle");
         if (active) {
-          rrFill(cx - 23, top + 7, 46, 28, 14, rgba(t.accentSoft, 0.88));
+          ctx.fillStyle = t.ink;
+          ctx.fillRect(cx - 13, top, 26, 3);
         }
-        drawIcon(item.icon, cx, top + 21, 20, active ? t.ink : t.muted, active ? 1.8 : 1.55);
-        text(item.label, cx, top + 46, 10, active ? t.ink : t.muted, active ? 600 : 400, false, "center", "middle");
         addHit(cx - slot / 2 + 2, top, slot - 4, navH - view.safeBottom, "nav-" + item.id, item.label, function () {
           navigate(item.id);
         });
@@ -2820,210 +3408,149 @@
     function drawHome() {
       const t = theme();
       const w = view.w;
-      const headerH = drawHeader();
-      const navH = 64 + view.safeBottom;
-      const clipBottom = view.h - navH;
-      const contentH = clipBottom - headerH;
-      const pad = 18;
-      const cardW = w - pad * 2;
-      const featured = featuredCase();
-      let docY = 10;
+      const h = view.h;
+      const safeTop = view.safeTop;
+      const selected = homeSelectedCase();
+      const item = selected.item;
+      const scene = C.SCENES[item.scene] || C.SCENES.nose;
+      const count = expandTypes(item.types, ui.homeAmount).length;
+      const focusX = item.scene === "nose" ? 0.5 : scene.focus[0];
+      const focusY = item.scene === "nose" ? 0.56 : scene.focus[1];
 
-      beginScrollArea(headerH, clipBottom);
+      ui.maxScroll = 0;
+      ui.scrollY = 0;
 
-      const heroH = view.compact ? 286 : 326;
-      drawSceneImage(featured.item.scene, pad, docY, cardW, heroH, 28);
+      drawSceneImage(item.scene, 0, 0, w, h, 0, focusX, focusY, 1.08);
+      drawPoreTexture(item.scene, 0.96, 1.12);
+
+      const topShade = ctx.createLinearGradient(0, 0, 0, safeTop + 150);
+      topShade.addColorStop(0, "rgba(24,14,10,0.55)");
+      topShade.addColorStop(1, "rgba(24,14,10,0)");
+      ctx.fillStyle = topShade;
+      ctx.fillRect(0, 0, w, safeTop + 150);
+
+      const btnY = safeTop + 12;
+      rrFill(14, btnY, 58, 34, 0, rgba(t.paper, 0.93));
+      rrStroke(14, btnY, 58, 34, 0, rgba(t.ink, 0.55), 1);
+      text("玩法", 43, btnY + 17.5, 12, t.ink, 600, false, "center", "middle");
+      addHit(12, btnY - 2, 62, 38, "home-help", "玩法说明", function () {
+        sound("tap");
+        openModal("help");
+      });
+
+      const soundW = 66;
+      const soundX = w - 14 - soundW;
+      rrFill(soundX, btnY, soundW, 34, 0, rgba(t.paper, 0.93));
+      rrStroke(soundX, btnY, soundW, 34, 0, rgba(t.ink, 0.55), 1);
+      text(save.profile.settings.sound ? "声音 开" : "声音 关", soundX + soundW / 2, btnY + 17.5, 11.5, t.ink, 500, false, "center", "middle");
+      addHit(soundX, btnY - 2, soundW, 38, "home-sound", "声音", function () {
+        toggleSetting("sound");
+      });
+
+      const title = "清洁达人";
+      const charSize = view.compact ? 43 : 50;
+      const stepY = charSize * 1.1;
+      const tx = w - (view.compact ? 43 : 52);
+      const ty = safeTop + 104;
       ctx.save();
-      rrPath(ctx, pad, docY, cardW, heroH, 28);
-      ctx.clip();
-      const veil = ctx.createLinearGradient(0, docY + heroH * 0.15, 0, docY + heroH);
-      veil.addColorStop(0, rgba(t.paper, 0));
-      veil.addColorStop(0.38, rgba(t.paper, 0.2));
-      veil.addColorStop(0.55, rgba(t.card, 0.9));
-      veil.addColorStop(0.7, t.card);
-      veil.addColorStop(1, t.card);
-      ctx.fillStyle = veil;
-      ctx.fillRect(pad, docY, cardW, heroH);
-      const topLight = ctx.createLinearGradient(0, docY, 0, docY + 96);
-      topLight.addColorStop(0, rgba(t.ink, 0.18));
-      topLight.addColorStop(1, rgba(t.ink, 0));
-      ctx.fillStyle = topLight;
-      ctx.fillRect(pad, docY, cardW, 96);
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      title.split("").forEach(function (ch, index) {
+        const cy = ty + index * stepY;
+        ctx.save();
+        ctx.shadowColor = "rgba(255,248,238,0.92)";
+        ctx.shadowBlur = 18;
+        text(ch, tx, cy, charSize, "#1B1714", 400, true, "center", "middle");
+        ctx.restore();
+        text(ch, tx, cy, charSize, "#1B1714", 400, true, "center", "middle");
+      });
+      const sub = "澄净事务所";
+      const subSize = view.compact ? 12.5 : 13.5;
+      const sx = tx - (view.compact ? 31 : 37);
+      sub.split("").forEach(function (ch, index) {
+        const sy = ty + (view.compact ? 6 : 10) + index * (subSize + 8);
+        ctx.save();
+        ctx.shadowColor = "rgba(255,248,238,0.95)";
+        ctx.shadowBlur = 10;
+        text(ch, sx, sy, subSize, "rgba(35,27,22,0.92)", 500, true, "center", "middle");
+        ctx.restore();
+      });
       ctx.restore();
 
-      drawPill(featured.label + " · " + featured.item.no, pad + 16, docY + 16, {
-        bg: rgba(t.card, 0.9),
-        color: t.ink,
-        size: 10,
-        h: 27,
-        padX: 11
-      });
-      drawPill(featured.item.group, pad + cardW - 68, docY + 16, {
-        bg: rgba(t.dark, 0.72),
-        color: t.onDark,
-        size: 10,
-        h: 27,
-        padX: 10
-      });
-      const infoTop = docY + heroH * (view.compact ? 0.46 : 0.51);
-      text(featured.item.patient + " 的预约", pad + 20, infoTop, 11, t.accent, 600);
-      text(fitText(featured.item.title, cardW - 40, 28, 600, true), pad + 20, infoTop + 32, 28, t.ink, 600, true);
-      paragraph(featured.item.desc, pad + 20, infoTop + 45, cardW - 40, 12.2, 18.5, t.muted, 400, false, 2);
-      const count = featured.item.types.length;
-      const chipY = docY + heroH - 46;
-      drawPill(featured.item.scene === "nose" ? "鼻翼微距" : C.SCENES[featured.item.scene].name, pad + 18, chipY + 4, {
-        bg: t.paper,
-        color: t.muted,
-        size: 10.5,
-        h: 28,
-        padX: 11
-      });
-      const scenePillW = measure(C.SCENES[featured.item.scene].name, 10.5, 500, false) + 22;
-      drawPill(count + " 颗 · 约 " + Math.max(2, Math.ceil(count * 0.3)) + " 分钟", pad + 28 + scenePillW, chipY + 4, {
-        bg: t.paper,
-        color: t.muted,
-        size: 10.5,
-        h: 28,
-        padX: 11
-      });
-      const ctaW = 118;
-      const ctaX = pad + cardW - ctaW - 18;
-      rrFill(ctaX, chipY, ctaW, 38, 19, t.dark);
-      text("开始护理", ctaX + 20, chipY + 19.5, 12.5, t.onDark, 600, false, "left", "middle");
-      drawIcon("arrow-right", ctaX + ctaW - 23, chipY + 19.5, 17, t.onDark, 1.7);
-      addDocHit(ctaX, chipY, ctaW, 38, "home-start", "开始护理", function () {
-        startFeatured();
-      });
+      const panelH = view.compact ? 238 : 258;
+      const panelY = h - panelH;
+      const fade = ctx.createLinearGradient(0, panelY - 76, 0, panelY + 16);
+      fade.addColorStop(0, rgba(t.paper, 0));
+      fade.addColorStop(0.62, rgba(t.paper, 0.74));
+      fade.addColorStop(1, t.paper);
+      ctx.fillStyle = fade;
+      ctx.fillRect(0, panelY - 76, w, 92);
+      ctx.fillStyle = t.paper;
+      ctx.fillRect(0, panelY + 16, w, panelH - 16);
 
-      docY += heroH + 22;
-      text("快捷护理", pad, docY, 16, t.ink, 600, true);
-      text(spaced("QUICK CARE"), w - pad, docY + 1, 8, t.muted, 500, false, "right");
-      docY += 20;
+      const pad = 20;
+      const metaY = panelY + 10;
+      text("预约 " + item.no + " · " + item.patient, pad, metaY, 11.5, t.accent, 600);
+      text(scene.name + " · " + count + " 颗", w - pad, metaY, 11.5, t.muted, 500, false, "right");
+      text(fitText(item.title, w - pad * 2, 23, 600, true), pad, metaY + 31, 23, t.ink, 600, true);
+      const descEnd = paragraph(item.desc, pad, metaY + 43, w - pad * 2, 11.5, 17.5, t.muted, 400, false, 2);
 
-      const quickGap = 12;
-      const quickW = (cardW - quickGap) / 2;
-      const quickH = view.compact ? 104 : 116;
+      const linksY = Math.max(descEnd + 10, panelY + 100);
       const today = dateKey();
       const dailyDone = save.profile.dailyRewardDate === today;
-      rrFill(pad, docY, quickW, quickH, 22, t.accent);
-      ctx.save();
-      rrPath(ctx, pad, docY, quickW, quickH, 22);
-      ctx.clip();
-      const dg = ctx.createLinearGradient(pad, docY, pad + quickW, docY + quickH);
-      dg.addColorStop(0, rgba(t.dark, 0.08));
-      dg.addColorStop(1, rgba(t.dark, 0.42));
-      ctx.fillStyle = dg;
-      ctx.fillRect(pad, docY, quickW, quickH);
-      ctx.strokeStyle = rgba(t.onDark, 0.14);
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.arc(pad + quickW - 4, docY + quickH - 8, 54, Math.PI, Math.PI * 1.5);
-      ctx.stroke();
-      ctx.restore();
-      drawIcon("sun", pad + quickW - 27, docY + 25, 25, rgba(t.onDark, 0.72), 1.5);
-      text(spaced("DAILY MICRO"), pad + 16, docY + 20, 7.3, rgba(t.onDark, 0.7), 500);
-      text("每日微距", pad + 16, docY + 46, 19, t.onDark, 600, true);
-      if (view.compact) {
-        text("每日限定的一次小清理", pad + 16, docY + 61, 10, rgba(t.onDark, 0.8));
-      } else {
-        paragraph("每天只出现一次的限定小清理", pad + 16, docY + 55, quickW - 48, 10.5, 15, rgba(t.onDark, 0.8), 400, false, 2);
-      }
-      const dailyPill = drawPill(dailyDone ? "今日已完成" : "今日限定", pad + 16, docY + quickH - 31, {
-        bg: rgba(t.onDark, dailyDone ? 0.2 : 0.94),
-        color: dailyDone ? t.onDark : t.accent,
-        size: 9.5,
-        h: 22,
-        padX: 9
-      });
-      addDocHit(pad, docY, quickW, quickH, "home-daily", "每日微距", startDaily);
+      const dailyLabel = "今日微距" + (dailyDone ? " · 已完成" : "");
+      text(dailyLabel, pad, linksY, 11.5, t.ink, 600);
+      const dailyW = measure(dailyLabel, 11.5, 600, false);
+      ctx.fillStyle = rgba(t.ink, 0.38);
+      ctx.fillRect(pad, linksY + 5, dailyW, 1);
+      addHit(pad - 8, linksY - 14, dailyW + 16, 34, "home-daily", "今日微距", startDaily);
 
-      const zx = pad + quickW + quickGap;
-      rrFill(zx, docY, quickW, quickH, 22, t.card);
-      rrStroke(zx, docY, quickW, quickH, 22, t.line, 1);
-      drawIcon("wave", zx + quickW - 28, docY + 26, 27, t.olive, 1.55);
-      text(spaced("FREE ZEN"), zx + 16, docY + 20, 7.3, t.muted, 500);
-      text("自由护理", zx + 16, docY + 46, 19, t.ink, 600, true);
-      if (view.compact) {
-        text("不赶时间，只享受过程", zx + 16, docY + 61, 10, t.muted);
-      } else {
-        paragraph("不赶时间，只享受过程", zx + 16, docY + 55, quickW - 26, 10.5, 15, t.muted, 400, false, 2);
-      }
-      drawPill("当前 · " + C.SCENES[save.profile.lastZenScene].short, zx + 16, docY + quickH - 31, {
-        bg: t.paper,
-        color: t.muted,
-        size: 9.5,
-        h: 22,
-        padX: 9
-      });
-      addDocHit(zx, docY, quickW, quickH, "home-zen", "自由护理", function () {
+      const zenLabel = "自由护理 · " + C.SCENES[save.profile.lastZenScene].short;
+      const zenW = measure(zenLabel, 11.5, 600, false);
+      text(zenLabel, w - pad, linksY, 11.5, t.ink, 600, false, "right");
+      ctx.fillStyle = rgba(t.ink, 0.38);
+      ctx.fillRect(w - pad - zenW, linksY + 5, zenW, 1);
+      addHit(w - pad - zenW - 8, linksY - 14, zenW + 16, 34, "home-zen", "自由护理", function () {
+        sound("tap");
         openModal("zen");
       });
 
-      docY += quickH + 22;
-      const statY = docY;
-      ctx.strokeStyle = t.line;
-      ctx.beginPath();
-      ctx.moveTo(pad, statY);
-      ctx.lineTo(w - pad, statY);
-      ctx.stroke();
-      const stats = [
-        { value: completedCaseCount() + "/" + C.CASES.length, label: "完成预约" },
-        { value: Object.keys(save.profile.album).length + "/" + C.SPECIMENS.length, label: "图鉴收录" },
-        { value: "Lv." + C.levelInfo(save.profile.xp).level, label: "护理等级" }
+      const ctaY = linksY + 16;
+      const ctaH = 48;
+      ctx.fillStyle = t.dark;
+      ctx.fillRect(pad, ctaY, w - pad * 2, ctaH);
+      text("开始清洁", w / 2, ctaY + ctaH / 2 + 0.5, 15, t.onDark, 600, false, "center", "middle");
+      addHit(pad, ctaY, w - pad * 2, ctaH, "home-start", "开始清洁", function () {
+        sound("tap");
+        openModal("pick", { tab: "guest" });
+      });
+
+      const footY = h - view.safeBottom - 38;
+      const footItems = [
+        { label: "预约簿", id: "nav-cases", screen: "cases" },
+        { label: "图鉴", id: "nav-album", screen: "album" },
+        { label: "护肤间", id: "nav-shop", screen: "shop" },
+        { label: "手账", id: "nav-journal", screen: "journal" }
       ];
-      const colW = cardW / 3;
-      stats.forEach(function (stat, index) {
-        const cx = pad + colW * (index + 0.5);
-        text(stat.value, cx, statY + 28, 22, t.ink, 600, true, "center");
-        text(stat.label, cx, statY + 47, 10.5, t.muted, 400, false, "center");
-        if (index > 0) {
-          ctx.strokeStyle = t.line;
-          ctx.beginPath();
-          ctx.moveTo(pad + colW * index, statY + 15);
-          ctx.lineTo(pad + colW * index, statY + 51);
-          ctx.stroke();
+      const labelsTotal = footItems.reduce(function (sum, entry) {
+        return sum + measure(entry.label, 11.5, 500, false);
+      }, 0);
+      const sepW = 18;
+      let fx = (w - (labelsTotal + sepW * (footItems.length - 1))) / 2;
+      footItems.forEach(function (entry, index) {
+        const itemW = measure(entry.label, 11.5, 500, false);
+        text(entry.label, fx, footY, 11.5, t.muted, 500, false, "left", "middle");
+        addHit(fx - 6, footY - 17, itemW + 12, 34, entry.id, entry.label, function () {
+          sound("tap");
+          setScreen(entry.screen);
+        });
+        fx += itemW;
+        if (index < footItems.length - 1) {
+          text("|", fx + sepW / 2, footY - 1, 10, rgba(t.muted, 0.5), 400, false, "center", "middle");
+          fx += sepW;
         }
       });
-      ctx.strokeStyle = t.line;
-      ctx.beginPath();
-      ctx.moveTo(pad, statY + 66);
-      ctx.lineTo(w - pad, statY + 66);
-      ctx.stroke();
-      docY += 84;
-
-      const albumIds = Object.keys(save.profile.album);
-      const latestId = albumIds.length ? albumIds[albumIds.length - 1] : null;
-      const latestSpecimen = latestId ? C.SPECIMENS.find(function (item) { return item.id === latestId; }) : null;
-      rrFill(pad, docY, cardW, 80, 21, rgba(t.card, 0.78));
-      rrStroke(pad, docY, cardW, 80, 21, t.line, 1);
-      if (latestSpecimen) {
-        drawSpecimen(latestSpecimen.id, pad + 42, docY + 40, 58, false);
-        text("最近收入图鉴", pad + 78, docY + 25, 10, t.muted, 500);
-        text(latestSpecimen.name, pad + 78, docY + 47, 17, t.ink, 600, true);
-        drawPill(C.RARITIES[latestSpecimen.rarity].name, pad + 78 + measure(latestSpecimen.name, 17, 600, true) + 10, docY + 30, {
-          bg: rgba(C.RARITIES[latestSpecimen.rarity].color, 0.12),
-          color: C.RARITIES[latestSpecimen.rarity].color,
-          size: 9,
-          h: 20,
-          padX: 8
-        });
-        text("看看完整图鉴", w - pad - 34, docY + 41, 10.5, t.muted, 400, false, "right", "middle");
-        drawIcon("chevron-right", w - pad - 17, docY + 40, 15, t.muted);
-      } else {
-        text("第一颗小住客还在路上", pad + 20, docY + 31, 15.5, t.ink, 600, true);
-        text("完成一次护理，就会遇见一枚全新图鉴", pad + 20, docY + 53, 10.5, t.muted);
-        drawIcon("chevron-right", w - pad - 19, docY + 40, 15, t.muted);
-      }
-      addDocHit(pad, docY, cardW, 80, "home-latest", "最近收入图鉴", function () {
-        sound("tap");
-        setScreen("album");
-      });
-      docY += 104;
-
-      ctx.restore();
-      ui.maxScroll = Math.max(0, docY - contentH + 8);
-      ui.scrollY = clamp(ui.scrollY, 0, ui.maxScroll);
-      drawBottomNav();
+      text("个人版 · 自动存档", w / 2, footY + 20, 9, t.faint, 400, false, "center", "middle");
     }
 
     function drawCases() {
@@ -3038,7 +3565,7 @@
 
       beginScrollArea(headerH, clipBottom);
       text("预约簿", pad, docY + 26, 31, t.ink, 600, true);
-      text("十次刚刚好的自我照顾", pad, docY + 47, 11.5, t.muted);
+      text("按顺序完成，解锁下一位客人", pad, docY + 47, 11.5, t.muted);
       text(completedCaseCount() + " / " + C.CASES.length, w - pad, docY + 29, 22, t.accent, 600, true, "right");
       docY += 60;
       rrFill(pad, docY, cardW, 3, 1.5, rgba(t.ink, 0.09));
@@ -3095,7 +3622,7 @@
           ctx.fillRect(x, y, tileW, 99);
         }
         ctx.restore();
-        rrStroke(x, y, tileW, tileH, 22, cleared ? rgba(t.accent, 0.45) : t.line, cleared ? 1.25 : 1);
+        rrStroke(x, y, tileW, tileH, 22, cleared ? rgba(t.ink, 0.75) : rgba(t.ink, 0.28), cleared ? 1.5 : 1);
 
         drawPill(item.no, x + 10, y + 10, {
           bg: unlocked ? rgba(t.dark, 0.74) : rgba(t.card, 0.88),
@@ -3140,9 +3667,7 @@
         const arrowX = x + tileW - 22;
         const arrowY = y + tileH - 22;
         ctx.fillStyle = unlocked ? t.dark : rgba(t.ink, 0.12);
-        ctx.beginPath();
-        ctx.arc(arrowX, arrowY, 12, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.fillRect(arrowX - 12, arrowY - 12, 24, 24);
         drawIcon(unlocked ? "arrow-right" : "lock", arrowX, arrowY, 13.5, unlocked ? t.onDark : t.muted, 1.8);
         addDocHit(x, y, tileW, tileH, "case-" + item.id, item.title, function () {
           if (!unlocked) {
@@ -3155,7 +3680,7 @@
       });
       docY += Math.ceil(filtered.length / 2) * (tileH + gap) + 12;
       if (!filtered.length) {
-        text("这一类预约还在准备中", w / 2, docY + 40, 13, t.muted, 400, false, "center");
+        text("这里还没有预约", w / 2, docY + 40, 13, t.muted, 400, false, "center");
         docY += 90;
       }
       ctx.restore();
@@ -3177,7 +3702,7 @@
 
       beginScrollArea(headerH, clipBottom);
       text("角栓图鉴", pad, docY + 26, 31, t.ink, 600, true);
-      text("每一颗小住客，都有自己的名字", pad, docY + 47, 11.5, t.muted);
+      text("完成护理后随机遇见，重复会累加次数", pad, docY + 47, 11.5, t.muted);
       text(found + " / " + C.SPECIMENS.length, w - pad, docY + 29, 22, t.accent, 600, true, "right");
       docY += 62;
       rrFill(pad, docY, cardW, 3, 1.5, rgba(t.ink, 0.09));
@@ -3219,14 +3744,16 @@
           h: 20,
           padX: 8
         });
-        text(unlocked ? "已收录 ×" + record.count : "继续护理来遇见", x + tileW / 2, y + 140, 8.8, unlocked ? t.muted : t.faint, 400, false, "center");
+        if (unlocked) {
+          text("已收录 ×" + record.count, x + tileW / 2, y + 140, 8.8, t.muted, 400, false, "center");
+        }
         addDocHit(x, y, tileW, tileH, "specimen-" + specimen.id, specimen.name, function () {
           sound("tap");
           openModal("specimen", { id: specimen.id });
         });
       });
       docY += Math.ceil(C.SPECIMENS.length / cols) * (tileH + gap) + 6;
-      const hint = "每次结束护理都会遇见一枚图鉴。优先遇见尚未收录的小住客，重复遇见则会累加收藏次数。";
+      const hint = "每次护理结束都会遇见一枚图鉴。优先掉落尚未收录的，重复遇见会累加收藏次数。";
       const lines = wrapLines(hint, cardW - 24, 10.5, 400, false);
       lines.forEach(function (line, i) {
         text(line, w / 2, docY + 16 + i * 17, 10.5, t.muted, 400, false, "center");
@@ -3250,11 +3777,11 @@
 
       beginScrollArea(headerH, clipBottom);
       text("护肤间", pad, docY + 26, 31, t.ink, 600, true);
-      text("把顺手的工具，养成自己的手感", pad, docY + 47, 11.5, t.muted);
+      text("升级永久生效，也可以换一套配色", pad, docY + 47, 11.5, t.muted);
       docY += 72;
 
-      text("工具养护", pad, docY, 17, t.ink, 600, true);
-      text(spaced("TOOL CARE"), w - pad, docY + 1, 8, t.muted, 500, false, "right");
+      text("工具升级", pad, docY, 17, t.ink, 600, true);
+      text("当前净肤币 " + save.profile.coins, w - pad, docY + 1, 10, t.muted, 500, false, "right");
       docY += 22;
       C.UPGRADE_ORDER.forEach(function (id) {
         const config = C.UPGRADES[id];
@@ -3263,13 +3790,15 @@
         const cost = maxed ? 0 : config.costs[level];
         const canAfford = save.profile.coins >= cost;
         const h = 109;
-        rrFill(pad, docY, cardW, h, 22, rgba(t.card, 0.86));
-        rrStroke(pad, docY, cardW, h, 22, t.line, 1);
-        ctx.fillStyle = t.accentSoft;
-        ctx.beginPath();
-        ctx.arc(pad + 35, docY + 42, 25, 0, Math.PI * 2);
-        ctx.fill();
-        drawIcon(config.icon, pad + 35, docY + 42, 29, t.accent, 1.55);
+        ctx.fillStyle = rgba(t.card, 0.72);
+        ctx.fillRect(pad, docY, cardW, h);
+        ctx.strokeStyle = rgba(t.ink, 0.24);
+        ctx.lineWidth = 1;
+        ctx.strokeRect(pad + 0.5, docY + 0.5, cardW - 1, h - 1);
+        ctx.fillStyle = rgba(t.paper, 0.9);
+        ctx.fillRect(pad + 13, docY + 22, 44, 44);
+        ctx.strokeRect(pad + 13.5, docY + 22.5, 43, 43);
+        drawIcon(config.icon, pad + 35, docY + 44, 25, t.ink, 1.55);
         text(config.name, pad + 70, docY + 26, 16.5, t.ink, 600, true);
         const nameWidth = measure(config.name, 16.5, 600, true);
         for (let i = 0; i < 3; i += 1) {
@@ -3282,7 +3811,8 @@
         text(maxed ? "当前 · " + config.effects[3] : "下一级 · " + config.effects[level + 1], pad + 70, docY + 88, 9.4, maxed ? t.olive : t.accent, 500);
         const bx = pad + cardW - 79;
         const by = docY + 30;
-        rrFill(bx, by, 65, 36, 18, maxed ? t.paper2 : canAfford ? t.dark : rgba(t.ink, 0.08));
+        rrFill(bx, by, 65, 36, 0, maxed ? rgba(t.ink, 0.05) : canAfford ? t.dark : rgba(t.ink, 0.08));
+        rrStroke(bx, by, 65, 36, 0, maxed || !canAfford ? rgba(t.ink, 0.2) : t.dark, 1);
         if (maxed) {
           text("已满级", bx + 32.5, by + 18.5, 10.5, t.muted, 600, false, "center", "middle");
         } else {
@@ -3296,30 +3826,29 @@
       });
 
       docY += 12;
-      text("氛围香调", pad, docY, 17, t.ink, 600, true);
-      text(spaced("ROOM MOOD"), w - pad, docY + 1, 8, t.muted, 500, false, "right");
+      text("界面主题", pad, docY, 17, t.ink, 600, true);
+      text(save.profile.theme === "ivory" ? "当前 · 暖白" : save.profile.theme === "sage" ? "当前 · 灰绿" : "当前 · 浅粉", w - pad, docY + 1, 10, t.muted, 500, false, "right");
       docY += 22;
       C.THEME_ORDER.forEach(function (id) {
         const item = C.THEMES[id];
         const owned = save.profile.themes.includes(id);
         const active = save.profile.theme === id;
         const h = 76;
-        rrFill(pad, docY, cardW, h, 21, active ? t.card : rgba(t.card, 0.6));
-        rrStroke(pad, docY, cardW, h, 21, active ? rgba(t.accent, 0.58) : t.line, active ? 1.5 : 1);
+        rrFill(pad, docY, cardW, h, 0, active ? t.card : rgba(t.card, 0.6));
+        rrStroke(pad, docY, cardW, h, 0, active ? rgba(t.ink, 0.75) : rgba(t.ink, 0.22), active ? 1.5 : 1);
         [item.paper, item.accent, item.olive].forEach(function (color, index) {
           ctx.fillStyle = color;
-          ctx.beginPath();
-          ctx.arc(pad + 30 + index * 17, docY + 38 - (index === 1 ? 5 : 0), 16, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.strokeStyle = rgba(t.card, 0.8);
-          ctx.lineWidth = 2;
-          ctx.stroke();
+          ctx.fillRect(pad + 17 + index * 18, docY + 22, 16, 32);
+          ctx.strokeStyle = rgba(t.ink, 0.25);
+          ctx.lineWidth = 1;
+          ctx.strokeRect(pad + 17.5 + index * 18, docY + 22.5, 15, 31);
         });
         text(item.name, pad + 86, docY + 31, 15.5, t.ink, 600, true);
         text(item.desc, pad + 86, docY + 51, 10.2, t.muted);
         const bx = pad + cardW - 78;
         const by = docY + 21;
-        rrFill(bx, by, 64, 34, 17, active ? t.dark : owned ? t.accentSoft : t.paper);
+        rrFill(bx, by, 64, 34, 0, active ? t.dark : owned ? rgba(t.card, 0.9) : t.paper);
+        rrStroke(bx, by, 64, 34, 0, active ? t.dark : rgba(t.ink, 0.28), 1);
         if (active) {
           text("使用中", bx + 32, by + 17.5, 10.5, t.onDark, 600, false, "center", "middle");
         } else if (owned) {
@@ -3335,11 +3864,15 @@
       });
 
       docY += 10;
-      rrFill(pad, docY, cardW, 84, 22, rgba(t.accentSoft, 0.58));
-      drawIcon("info", pad + 29, docY + 28, 18, t.accent);
-      text("净肤币怎么来？", pad + 47, docY + 27, 12.5, t.ink, 600);
-      text("完成预约、每日微距与自由护理都能获得；首次完成奖励更多。", pad + 18, docY + 48, 10.3, t.muted);
-      text("所有升级永久生效，个人手账会自动保存在本机。", pad + 18, docY + 65, 10.3, t.muted);
+      ctx.strokeStyle = rgba(t.ink, 0.16);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(pad, docY);
+      ctx.lineTo(pad + cardW, docY);
+      ctx.stroke();
+      text("净肤币", pad, docY + 22, 12.5, t.ink, 600);
+      text("完成预约、每日微距和自由护理都能获得；首次完成奖励更多。", pad, docY + 42, 10.3, t.muted);
+      text("升级永久生效，所有进度自动保存在当前设备。", pad, docY + 59, 10.3, t.muted);
       docY += 108;
       ctx.restore();
       ui.maxScroll = Math.max(0, docY - (clipBottom - headerH));
@@ -3349,11 +3882,13 @@
 
     function drawSwitch(x, y, on) {
       const t = theme();
-      rrFill(x, y, 42, 24, 12, on ? t.accent : rgba(t.ink, 0.14));
-      ctx.fillStyle = t.card;
-      ctx.beginPath();
-      ctx.arc(on ? x + 30 : x + 12, y + 12, 8.5, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.fillStyle = on ? t.ink : rgba(t.card, 0.8);
+      ctx.fillRect(x, y, 42, 24);
+      ctx.strokeStyle = rgba(t.ink, 0.65);
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + 0.5, y + 0.5, 41, 23);
+      ctx.fillStyle = on ? t.onDark : rgba(t.ink, 0.55);
+      ctx.fillRect(on ? x + 21 : x + 4, y + 4, 17, 16);
     }
 
     function drawJournal() {
@@ -3370,35 +3905,19 @@
 
       beginScrollArea(headerH, clipBottom);
       text("护理手账", pad, docY + 26, 31, t.ink, 600, true);
-      text("每一次认真，都留在这里", pad, docY + 47, 11.5, t.muted);
+      text("等级、记录和设置", pad, docY + 47, 11.5, t.muted);
       docY += 62;
 
-      rrFill(pad, docY, cardW, 144, 26, t.dark);
-      ctx.save();
-      rrPath(ctx, pad, docY, cardW, 144, 26);
-      ctx.clip();
-      ctx.strokeStyle = rgba(t.onDark, 0.1);
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.arc(pad + cardW + 6, docY - 6, 90, Math.PI * 0.25, Math.PI * 1.5);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(pad + cardW + 6, docY - 6, 122, Math.PI * 0.35, Math.PI * 1.42);
-      ctx.stroke();
-      ctx.restore();
-      ctx.fillStyle = rgba(t.onDark, 0.94);
-      ctx.beginPath();
-      ctx.arc(pad + 51, docY + 58, 39, 0, Math.PI * 2);
-      ctx.fill();
-      drawSpecimen("milkcaps", pad + 51, docY + 58, 78, false);
-      text("小澄", pad + 102, docY + 43, 24, t.onDark, 600, true);
-      text("Lv." + info.level + " · " + info.title, pad + 102, docY + 64, 11, rgba(t.onDark, 0.75), 500);
-      rrFill(pad + 102, docY + 80, cardW - 126, 4, 2, rgba(t.onDark, 0.16));
-      rrFill(pad + 102, docY + 80, (cardW - 126) * (info.current / info.need), 4, 2, rgba(t.onDark, 0.88));
-      text("连续到访 " + p.streak + " 天 · 再过 " + (info.need - info.current) + " 经验升级", pad + 102, docY + 101, 9.7, rgba(t.onDark, 0.66));
-      const levelNumber = pad2(info.level);
-      text(levelNumber, pad + cardW - 20, docY + 88, 34, rgba(t.onDark, 0.14), 600, true, "right");
-      docY += 158;
+      ctx.fillStyle = t.dark;
+      ctx.fillRect(pad, docY, cardW, 112);
+      text("小澄", pad + 20, docY + 36, 24, t.onDark, 600, true);
+      text("Lv." + info.level + " · " + info.title, pad + 20, docY + 58, 11.5, rgba(t.onDark, 0.8), 500);
+      ctx.fillStyle = rgba(t.onDark, 0.18);
+      ctx.fillRect(pad + 20, docY + 74, cardW - 40, 5);
+      ctx.fillStyle = rgba(t.onDark, 0.92);
+      ctx.fillRect(pad + 20, docY + 74, (cardW - 40) * clamp(info.current / info.need, 0, 1), 5);
+      text("连续到访 " + p.streak + " 天 · 再过 " + (info.need - info.current) + " 经验升级", pad + 20, docY + 98, 9.8, rgba(t.onDark, 0.72));
+      docY += 126;
 
       const stats = [
         { label: "完成预约", value: completedCaseCount() + " / " + C.CASES.length },
@@ -3406,17 +3925,22 @@
         { label: "最高连击", value: "x" + p.bestCombo },
         { label: "护理时长", value: formatTime(p.totalSeconds) }
       ];
-      const statGap = 10;
-      const statW = (cardW - statGap) / 2;
+      ctx.fillStyle = rgba(t.card, 0.75);
+      ctx.fillRect(pad, docY, cardW, 76);
+      ctx.strokeStyle = rgba(t.ink, 0.22);
+      ctx.lineWidth = 1;
+      ctx.strokeRect(pad + 0.5, docY + 0.5, cardW - 1, 75);
+      const statW = cardW / 4;
       stats.forEach(function (stat, index) {
-        const x = pad + (index % 2) * (statW + statGap);
-        const y = docY + Math.floor(index / 2) * (78 + statGap);
-        rrFill(x, y, statW, 78, 20, rgba(t.card, 0.82));
-        rrStroke(x, y, statW, 78, 20, t.line, 1);
-        text(fitText(stat.value, statW - 28, 22, 600, true), x + 16, y + 34, 22, t.ink, 600, true);
-        text(stat.label, x + 16, y + 57, 10.4, t.muted);
+        const cx = pad + statW * (index + 0.5);
+        text(fitText(stat.value, statW - 12, 19, 600, true), cx, docY + 30, 19, t.ink, 600, true, "center", "middle");
+        text(stat.label, cx, docY + 55, 9.5, t.muted, 400, false, "center", "middle");
+        if (index < 3) {
+          ctx.fillStyle = rgba(t.ink, 0.14);
+          ctx.fillRect(pad + statW * (index + 1), docY + 14, 1, 48);
+        }
       });
-      docY += 78 * 2 + statGap + 24;
+      docY += 76 + 26;
 
       const unlockedCount = Object.keys(p.achievements).length;
       text("成就贴纸", pad, docY, 17, t.ink, 600, true);
@@ -3429,15 +3953,15 @@
         const x = pad + (index % 2) * (achW + achGap);
         const y = docY + Math.floor(index / 2) * (achH + achGap);
         const unlocked = !!p.achievements[item.id];
-        rrFill(x, y, achW, achH, 19, unlocked ? t.card : rgba(t.card, 0.38));
-        rrStroke(x, y, achW, achH, 19, unlocked ? rgba(t.accent, 0.28) : t.line, 1);
-        ctx.fillStyle = unlocked ? t.accentSoft : rgba(t.ink, 0.04);
-        ctx.beginPath();
-        ctx.arc(x + 29, y + 34, 19, 0, Math.PI * 2);
-        ctx.fill();
-        drawIcon(item.icon, x + 29, y + 34, 20, unlocked ? t.accent : t.faint, 1.6);
-        text(item.name, x + 55, y + 28, 13.2, unlocked ? t.ink : t.muted, 600, true);
-        text(fitText(item.desc, achW - 62, 9.3, 400, false), x + 55, y + 46, 9.3, unlocked ? t.muted : t.faint);
+        rrFill(x, y, achW, achH, 0, unlocked ? rgba(t.card, 0.8) : rgba(t.card, 0.3));
+        rrStroke(x, y, achW, achH, 0, unlocked ? rgba(t.ink, 0.55) : rgba(t.ink, 0.16), 1);
+        ctx.fillStyle = unlocked ? rgba(t.paper, 0.9) : rgba(t.ink, 0.03);
+        ctx.fillRect(x + 10, y + 15, 38, 38);
+        ctx.strokeStyle = unlocked ? rgba(t.ink, 0.55) : rgba(t.ink, 0.18);
+        ctx.strokeRect(x + 10.5, y + 15.5, 37, 37);
+        drawIcon(item.icon, x + 29, y + 34, 20, unlocked ? t.ink : t.faint, 1.6);
+        text(item.name, x + 58, y + 28, 13.2, unlocked ? t.ink : t.muted, 600, true);
+        text(fitText(item.desc, achW - 66, 9.3, 400, false), x + 58, y + 46, 9.3, unlocked ? t.muted : t.faint);
         addDocHit(x, y, achW, achH, "achievement-" + item.id, item.name, function () {
           showToast(unlocked ? item.name + " · 已点亮" : item.name + " · " + item.desc);
           sound("tap");
@@ -3451,8 +3975,8 @@
         {
           id: "sound",
           icon: p.settings.sound ? "sound" : "mute",
-          label: "轻柔音效",
-          sub: "合成 ASMR 反馈，不使用外部音频",
+          label: "音效",
+          sub: "全部由程序实时合成",
           type: "switch",
           on: p.settings.sound,
           action: function () { toggleSetting("sound"); }
@@ -3460,8 +3984,8 @@
         {
           id: "haptics",
           icon: "haptics",
-          label: "触感震动",
-          sub: "取出与连击时的轻微反馈",
+          label: "震动",
+          sub: "取出角栓时轻震一下",
           type: "switch",
           on: p.settings.haptics,
           action: function () { toggleSetting("haptics"); }
@@ -3470,14 +3994,14 @@
           id: "tutorial",
           icon: "book",
           label: "新手引导",
-          sub: "再看一遍三个基础动作",
+          sub: "再看一遍三个步骤",
           type: "arrow",
           action: function () { sound("tap"); openModal("tutorial"); }
         },
         {
           id: "about",
           icon: "info",
-          label: "关于与说明",
+          label: "关于",
           sub: "个人版 · 虚构解压玩法",
           type: "arrow",
           action: function () { sound("tap"); openModal("about"); }
@@ -3485,7 +4009,7 @@
         {
           id: "reset",
           icon: "reset",
-          label: "重置手账",
+          label: "重置进度",
           sub: "清空全部进度，重新开始",
           type: "arrow",
           danger: true,
@@ -3494,18 +4018,18 @@
       ];
       settings.forEach(function (item) {
         const h = 55;
-        rrFill(pad, docY, cardW, h, 17, rgba(t.card, 0.7));
-        rrStroke(pad, docY, cardW, h, 17, t.line, 1);
-        drawIcon(item.icon, pad + 27, docY + 27.5, 20, item.danger ? t.blush : t.accent, 1.55);
-        text(item.label, pad + 48, docY + 23, 13.2, item.danger ? t.accent : t.ink, 600);
-        text(item.sub, pad + 48, docY + 40, 9.5, t.muted);
+        drawIcon(item.icon, pad + 10, docY + 27.5, 20, item.danger ? t.accent : t.ink, 1.55);
+        text(item.label, pad + 32, docY + 23, 13.2, item.danger ? t.accent : t.ink, 600);
+        text(item.sub, pad + 32, docY + 40, 9.5, t.muted);
         if (item.type === "switch") drawSwitch(pad + cardW - 58, docY + 15.5, item.on);
         else drawIcon("chevron-right", pad + cardW - 24, docY + 27.5, 15, t.muted);
+        ctx.fillStyle = rgba(t.ink, 0.14);
+        ctx.fillRect(pad, docY + h - 1, cardW, 1);
         addDocHit(pad, docY, cardW, h, "setting-" + item.id, item.label, item.action);
-        docY += h + 8;
+        docY += h;
       });
       docY += 12;
-      const note = "本作品是虚构的解压护理游戏，不提供医疗建议。现实中的皮肤问题请咨询专业医生。";
+      const note = "本作品为虚构解压游戏，不提供医疗建议。现实皮肤问题请咨询医生。";
       wrapLines(note, cardW - 20, 9.5, 400, false).forEach(function (line, index) {
         text(line, w / 2, docY + 12 + index * 15, 9.5, t.faint, 400, false, "center");
       });
@@ -3538,38 +4062,23 @@
       const sy = function (value) { return cardY + value * scaleY; };
       const fs = function (value) { return value * fontScale; };
 
-      text("澄净事务所 · 护理凭证", pad, view.safeTop + 20, 10, t.muted, 500);
+      text("护理结果", pad, view.safeTop + 20, 10.5, t.muted, 600);
       text(result.completedAt.replace(/-/g, "."), w - pad, view.safeTop + 20, 10, t.muted, 500, false, "right");
 
-      rrFill(pad, cardY, cardW, cardH, 28, t.card);
-      rrStroke(pad, cardY, cardW, cardH, 28, t.line, 1);
-      ctx.save();
-      rrPath(ctx, pad, cardY, cardW, cardH, 28);
-      ctx.clip();
-      ctx.strokeStyle = rgba(t.accent, 0.07);
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.arc(pad + cardW - 12, cardY + 12, 102, Math.PI * 0.2, Math.PI * 1.45);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(pad + cardW - 12, cardY + 12, 132, Math.PI * 0.28, Math.PI * 1.4);
-      ctx.stroke();
-      ctx.restore();
+      rrFill(pad, cardY, cardW, cardH, 0, t.card);
+      rrStroke(pad, cardY, cardW, cardH, 0, rgba(t.ink, 0.65), 1);
 
-      const modeLabel = result.mode === "case" ? "APPOINTMENT" : result.mode === "daily" ? "DAILY MICRO" : "FREE ZEN";
-      text(spaced(modeLabel), pad + 24, sy(30), fs(8), t.muted, 500);
-      const sealX = pad + cardW - 48;
-      const sealY = sy(42);
-      ctx.fillStyle = t.accentSoft;
-      ctx.beginPath();
-      ctx.arc(sealX, sealY, 25, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = rgba(t.accent, 0.55);
+      const modeLabel = result.mode === "case" ? "预约护理" : result.mode === "daily" ? "每日微距" : "自由护理";
+      text(modeLabel, pad + 24, sy(30), fs(9.5), t.muted, 600);
+      const sealX = pad + cardW - 46;
+      const sealY = sy(48);
+      ctx.strokeStyle = rgba(t.ink, 0.78);
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(sealX - 23, sealY - 23, 46, 46);
+      ctx.strokeStyle = rgba(t.ink, 0.24);
       ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.arc(sealX, sealY, 21, 0, Math.PI * 2);
-      ctx.stroke();
-      text(result.mode === "zen" ? "净" : result.rating, sealX, sealY + 1, fs(22), t.accent, 600, true, "center", "middle");
+      ctx.strokeRect(sealX - 18.5, sealY - 18.5, 37, 37);
+      text(result.mode === "zen" ? "净" : result.rating, sealX, sealY + 1, fs(22), t.ink, 600, true, "center", "middle");
 
       text(result.title, pad + 24, sy(66), fs(11), t.accent, 600);
       text(fitText(result.caseTitle, cardW - 126, fs(25), 600, true), pad + 24, sy(97), fs(25), t.ink, 600, true);
@@ -3583,8 +4092,8 @@
         }
         text(result.stars + " 星护理", pad + 114, starY, fs(10.5), t.muted, 500, false, "left", "middle");
       } else {
-        drawIcon("wave", pad + 34, starY, 20, t.olive, 1.6);
-        text("不计星级，只记录此刻的松弛", pad + 58, starY, fs(10.5), t.muted, 500, false, "left", "middle");
+        drawIcon("check", pad + 32, starY, 16, t.ink, 1.8);
+        text("不计星级，完成即记录", pad + 48, starY, fs(10.5), t.muted, 500, false, "left", "middle");
       }
 
       text(result.score, pad + 24, sy(218), fs(46), t.ink, 600, true);
@@ -3614,18 +4123,21 @@
 
       const specY = sy(330);
       const specH = 128 * scaleY;
-      rrFill(pad + 20, specY, cardW - 40, specH, 20, rgba(t.accentSoft, 0.48));
+      rrFill(pad + 20, specY, cardW - 40, specH, 0, rgba(t.paper, 0.9));
+      rrStroke(pad + 20, specY, cardW - 40, specH, 0, rgba(t.ink, 0.2), 1);
       const specimen = C.SPECIMENS.find(function (item) { return item.id === result.specimenId; });
       if (specimen) {
         drawSpecimen(specimen.id, pad + 63, specY + specH / 2, 80 * Math.max(0.78, scaleY), false);
         const tx = pad + 108;
         const rarity = C.RARITIES[specimen.rarity];
-        drawPill(result.specimenNew ? "NEW · 新收录" : "再次遇见", tx, specY + 15, {
+        drawPill(result.specimenNew ? "新收录" : "再次遇见", tx, specY + 15, {
           bg: result.specimenNew ? t.dark : rgba(t.card, 0.8),
           color: result.specimenNew ? t.onDark : t.muted,
           size: fs(9),
           h: 21,
-          padX: 8
+          padX: 8,
+          radius: 0,
+          border: result.specimenNew ? t.dark : rgba(t.ink, 0.3)
         });
         text(specimen.name, tx, specY + 58, fs(19), t.ink, 600, true);
         text(rarity.name + " · 图鉴", pad + cardW - 32, specY + 54, fs(9.5), rarity.color, 600, false, "right");
@@ -3634,21 +4146,25 @@
 
       const rewardY = sy(474);
       drawPill("净肤币 +" + result.coins, pad + 24, rewardY, {
-        bg: t.accentSoft,
-        color: t.accent,
-        size: fs(10.5),
-        weight: 600,
-        h: 28 * Math.max(0.86, scaleY),
-        padX: 10
-      });
-      const firstPillW = measure("净肤币 +" + result.coins, fs(10.5), 600, false) + 20;
-      drawPill("经验 +" + result.xp, pad + 33 + firstPillW, rewardY, {
-        bg: t.paper,
+        bg: rgba(t.paper, 0.9),
         color: t.ink,
         size: fs(10.5),
         weight: 600,
         h: 28 * Math.max(0.86, scaleY),
-        padX: 10
+        padX: 10,
+        radius: 0,
+        border: rgba(t.ink, 0.35)
+      });
+      const firstPillW = measure("净肤币 +" + result.coins, fs(10.5), 600, false) + 20;
+      drawPill("经验 +" + result.xp, pad + 33 + firstPillW, rewardY, {
+        bg: rgba(t.paper, 0.9),
+        color: t.ink,
+        size: fs(10.5),
+        weight: 600,
+        h: 28 * Math.max(0.86, scaleY),
+        padX: 10,
+        radius: 0,
+        border: rgba(t.ink, 0.35)
       });
       if (result.levelAfter > result.levelBefore) {
         text("升级 Lv." + result.levelAfter, pad + cardW - 24, rewardY + 14, fs(11), t.accent, 600, false, "right", "middle");
@@ -3663,8 +4179,10 @@
       const footText = achNames.length
         ? "新成就 · " + achNames.join(" / ")
         : result.firstClear
-          ? "新预约已记录，下一份预约已经为你留好"
-          : "这一页已经安静地收进你的护理手账";
+          ? "已记入预约簿，下一位客人已解锁"
+          : result.mode === "case"
+            ? "已更新预约簿最佳成绩"
+            : "已记入手账与图鉴";
       text(fitText(footText, cardW - 48, fs(10), 500, false), pad + 24, sy(527), fs(10), achNames.length ? t.accent : t.muted, 500);
 
       const bottomY = sy(574);
@@ -3673,15 +4191,11 @@
       ctx.moveTo(pad + 24, bottomY);
       ctx.lineTo(pad + cardW - 24, bottomY);
       ctx.stroke();
-      ctx.fillStyle = rgba(t.accent, 0.55);
-      ctx.beginPath();
-      ctx.arc(pad + 31, bottomY + 27, 3, 0, Math.PI * 2);
-      ctx.fill();
-      text("温柔一点，皮肤会记得。", pad + 42, bottomY + 27, fs(12.5), t.muted, 500, true, "left", "middle");
-      drawIcon("sparkle", pad + cardW - 31, bottomY + 27, 17, t.accent);
+      text("个人版 · 本地存档", pad + 24, bottomY + 27, fs(11), t.muted, 500, false, "left", "middle");
+      text(result.cleared + " 颗 · " + formatClock(result.elapsed), pad + cardW - 24, bottomY + 27, fs(10), t.faint, 400, false, "right", "middle");
 
       const actions = getResultActions();
-      rrFill(pad, actionsTop, cardW, 48, 24, t.dark);
+      rrFill(pad, actionsTop, cardW, 48, 0, t.dark);
       text(actions[0].label, w / 2, actionsTop + 24.5, 13.5, t.onDark, 600, false, "center", "middle");
       addHit(pad, actionsTop, cardW, 48, actions[0].id, actions[0].label, actions[0].onClick);
 
@@ -3689,8 +4203,8 @@
       const secW = (cardW - 10) / 2;
       actions.slice(1).forEach(function (action, index) {
         const x = pad + index * (secW + 10);
-        rrFill(x, secondaryY, secW, 42, 21, rgba(t.card, 0.82));
-        rrStroke(x, secondaryY, secW, 42, 21, t.line, 1);
+        rrFill(x, secondaryY, secW, 42, 0, rgba(t.card, 0.82));
+        rrStroke(x, secondaryY, secW, 42, 0, rgba(t.ink, 0.3), 1);
         text(action.label, x + secW / 2, secondaryY + 21.5, 11.8, t.ink, 600, false, "center", "middle");
         addHit(x, secondaryY, secW, 42, action.id, action.label, action.onClick);
       });
@@ -3732,26 +4246,74 @@
         const age = run.elapsed - spot.removedAt;
         if (age > 6) return;
         const fade = clamp(1 - age / 5.5, 0, 1);
-        const glow = ctx.createRadialGradient(spot.x, spot.y, 1, spot.x, spot.y, 22 * u);
-        glow.addColorStop(0, "rgba(255,246,226," + (0.32 * fade).toFixed(3) + ")");
-        glow.addColorStop(0.45, "rgba(255,231,206," + (0.12 * fade).toFixed(3) + ")");
-        glow.addColorStop(1, "rgba(255,231,206,0)");
-        ctx.fillStyle = glow;
-        ctx.beginPath();
-        ctx.arc(spot.x, spot.y, 22 * u, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = "rgba(100,57,39," + (0.3 * fade).toFixed(3) + ")";
-        ctx.beginPath();
-        ctx.arc(spot.x, spot.y + 1 * u, 1.7 * u, 0, Math.PI * 2);
-        ctx.fill();
+        const r = spot.r * u;
+        ctx.save();
+        ctx.translate(spot.x, spot.y);
+        if (spot.type === "pimple") {
+          const markFade = clamp(1 - age / 6, 0, 1);
+          const halo = ctx.createRadialGradient(0, 0, r * 0.12, 0, 0, r * 1.35);
+          halo.addColorStop(0, "rgba(192,72,60," + (0.5 * markFade).toFixed(3) + ")");
+          halo.addColorStop(0.52, "rgba(203,96,80," + (0.22 * markFade).toFixed(3) + ")");
+          halo.addColorStop(1, "rgba(203,96,80,0)");
+          ctx.fillStyle = halo;
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 1.35, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "rgba(112,38,32," + (0.4 * markFade).toFixed(3) + ")";
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 0.2, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (spot.type === "hair") {
+          ctx.strokeStyle = "rgba(64,40,28," + (0.58 * fade).toFixed(3) + ")";
+          ctx.lineWidth = 1.5 * u;
+          ctx.beginPath();
+          ctx.arc(0, 0, 2.8 * u, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.fillStyle = "rgba(64,40,28," + (0.32 * fade).toFixed(3) + ")";
+          ctx.beginPath();
+          ctx.arc(0, 0, 1.2 * u, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (spot.removedSource === "wipe" || spot.type === "sebum") {
+          const sheen = ctx.createRadialGradient(-r * 0.2, -r * 0.24, 1, 0, 0, r * 1.5);
+          sheen.addColorStop(0, "rgba(255,251,238," + (0.62 * fade).toFixed(3) + ")");
+          sheen.addColorStop(0.5, "rgba(246,242,226," + (0.22 * fade).toFixed(3) + ")");
+          sheen.addColorStop(1, "rgba(246,242,226,0)");
+          ctx.fillStyle = sheen;
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 1.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "rgba(110,74,48," + (0.2 * fade).toFixed(3) + ")";
+          ctx.beginPath();
+          ctx.arc(0, 0, 1.6 * u, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          const glow = ctx.createRadialGradient(0, 0, 1, 0, 0, r * 1.9);
+          glow.addColorStop(0, "rgba(255,246,226," + (0.34 * fade).toFixed(3) + ")");
+          glow.addColorStop(0.45, "rgba(255,231,206," + (0.13 * fade).toFixed(3) + ")");
+          glow.addColorStop(1, "rgba(255,231,206,0)");
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 1.9, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "rgba(92,52,36," + (0.34 * fade).toFixed(3) + ")";
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 0.16 + 1 * u, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = "rgba(255,228,204," + (0.3 * fade).toFixed(3) + ")";
+          ctx.lineWidth = 1 * u;
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 0.42, Math.PI * 0.15, Math.PI * 0.85);
+          ctx.stroke();
+        }
         if (age < 1.15) {
           const p = age / 1.15;
           ctx.strokeStyle = "rgba(255,247,228," + (0.55 * (1 - p)).toFixed(3) + ")";
-          ctx.lineWidth = 1.6 * u;
+          ctx.lineWidth = 1.8 * u;
           ctx.beginPath();
-          ctx.arc(spot.x, spot.y, (12 + easeOutCubic(p) * 28) * u, 0, Math.PI * 2);
+          ctx.arc(0, 0, (r * 0.9 + easeOutCubic(p) * 32 * u), 0, Math.PI * 2);
           ctx.stroke();
         }
+        ctx.restore();
       });
     }
 
@@ -3759,7 +4321,8 @@
       const u = view.u;
       const r = spot.r * u;
       const info = spot.info;
-      const isPulling = run.hand.targetId === spot.id && spot.pull > 0;
+      const isPulling = spot.pull > 0 && (run.hand.targetId === spot.id || run.suctionTarget === spot.id);
+      const isSuction = run.suctionTarget === spot.id;
       const angle = ((spot.variant % 100) - 50) * 0.004;
 
       ctx.save();
@@ -3785,14 +4348,139 @@
         ctx.fill();
       }
 
-      if (spot.soft > 0.55 && spot.type !== "whitehead" && spot.type !== "milia") {
+      if (
+        spot.soft > 0.55 &&
+        spot.type !== "whitehead" &&
+        spot.type !== "milia" &&
+        spot.type !== "pimple" &&
+        spot.type !== "hair" &&
+        spot.type !== "sebum"
+      ) {
         ctx.fillStyle = "rgba(255,249,232," + (0.28 + spot.soft * 0.28).toFixed(3) + ")";
         ctx.beginPath();
         ctx.ellipse(-r * 0.55, -r * 0.75, r * 0.28, r * 0.48, -0.45, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      if (spot.type === "blackhead" || spot.type === "deep" || spot.type === "glitter") {
+      if (spot.type === "pimple") {
+        const halo = ctx.createRadialGradient(0, r * 0.1, r * 0.3, 0, 0, r * 2.35);
+        halo.addColorStop(0, "rgba(198,66,54,0.42)");
+        halo.addColorStop(0.55, "rgba(206,92,78,0.2)");
+        halo.addColorStop(1, "rgba(206,92,78,0)");
+        ctx.fillStyle = halo;
+        ctx.beginPath();
+        ctx.arc(0, r * 0.1, r * 2.35, 0, Math.PI * 2);
+        ctx.fill();
+        const squash = 1 + Math.sin(time * 5 + spot.variant) * 0.015;
+        const bump = ctx.createRadialGradient(-r * 0.34, -r * 0.42, r * 0.08, 0, 0, r * 1.15);
+        bump.addColorStop(0, "#F29A83");
+        bump.addColorStop(0.45, "#DC6D59");
+        bump.addColorStop(0.84, "#BB4639");
+        bump.addColorStop(1, "rgba(140,48,40,0.92)");
+        ctx.fillStyle = bump;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, r * 1.04 * squash, (r * 0.96) / squash, angle, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "rgba(255,240,226,0.5)";
+        ctx.beginPath();
+        ctx.ellipse(-r * 0.36, -r * 0.4, r * 0.26, r * 0.14, -0.5, 0, Math.PI * 2);
+        ctx.fill();
+        if (spot.opened) {
+          ctx.fillStyle = "rgba(88,38,32,0.86)";
+          ctx.beginPath();
+          ctx.ellipse(0, 0, r * 0.34, r * 0.27, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "rgba(252,236,204,0.92)";
+          ctx.beginPath();
+          ctx.ellipse(0, r * 0.02, r * 0.14, r * 0.18, -0.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = "rgba(255,214,196,0.55)";
+          ctx.lineWidth = 1.4 * u;
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 0.46, 0, Math.PI * 2);
+          ctx.stroke();
+        } else {
+          const core = ctx.createRadialGradient(-r * 0.08, -r * 0.12, r * 0.04, 0, 0, r * 0.44);
+          core.addColorStop(0, "#FFF4D8");
+          core.addColorStop(0.62, "#F5D59B");
+          core.addColorStop(1, "rgba(228,174,110,0)");
+          ctx.fillStyle = core;
+          ctx.beginPath();
+          ctx.arc(0, -r * 0.04, r * 0.46, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "rgba(255,252,240,0.86)";
+          ctx.beginPath();
+          ctx.ellipse(-r * 0.09, -r * 0.2, r * 0.12, r * 0.07, -0.3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (spot.type === "sebum") {
+        ctx.fillStyle = "rgba(76,46,32,0.62)";
+        ctx.beginPath();
+        ctx.ellipse(0, r * 0.1, r * 0.72, r * 0.58, 0, 0, Math.PI * 2);
+        ctx.fill();
+        const lift = spot.pull * 8 * u + Math.sin(time * 2.2 + spot.variant) * 0.6 * u;
+        const bead = ctx.createRadialGradient(-r * 0.3, -r * 0.42 - lift, r * 0.06, 0, -lift, r * 1.06);
+        bead.addColorStop(0, "#FFF5C2");
+        bead.addColorStop(0.42, "#F1CB64");
+        bead.addColorStop(0.82, "#D2A03C");
+        bead.addColorStop(1, "rgba(150,106,40,0.92)");
+        ctx.fillStyle = bead;
+        ctx.beginPath();
+        ctx.ellipse(0, -lift, r * 0.86, r * 0.94, 0.08, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "rgba(255,255,242,0.82)";
+        ctx.beginPath();
+        ctx.ellipse(-r * 0.32, -r * 0.36 - lift, r * 0.2, r * 0.11, -0.55, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "rgba(255,240,178,0.4)";
+        ctx.beginPath();
+        ctx.ellipse(r * 0.22, r * 0.28 - lift, r * 0.22, r * 0.13, 0.5, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (spot.type === "hair") {
+        ctx.fillStyle = "rgba(54,34,24,0.48)";
+        ctx.beginPath();
+        ctx.ellipse(0, r * 0.14, r * 0.66, r * 0.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        const lift = spot.pull * 26 * u;
+        ctx.strokeStyle = "rgba(255,232,206,0.32)";
+        ctx.lineWidth = 1.2 * u;
+        ctx.beginPath();
+        ctx.arc(0, r * 0.24, r * 0.88, 0.2, Math.PI - 0.2);
+        ctx.stroke();
+        const strands = [
+          { len: 2.25, bend: -0.7, width: 2.5 },
+          { len: 1.7, bend: 0.95, width: 2.1 },
+          { len: 1.25, bend: -0.2, width: 1.7 }
+        ];
+        strands.forEach(function (strand, index) {
+          const endY = -r * strand.len - lift;
+          const sway = Math.sin(time * 2 + spot.variant + index) * 1.6 * u;
+          ctx.strokeStyle = index === 0 ? "#281E18" : index === 1 ? "#3E2E23" : "#574132";
+          ctx.lineWidth = strand.width * u;
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.moveTo(index * 1.4 * u, r * 0.18);
+          ctx.bezierCurveTo(
+            r * 0.25 + sway,
+            endY * 0.34,
+            r * strand.bend + sway,
+            endY * 0.7,
+            r * strand.bend * 0.62 + sway,
+            endY
+          );
+          ctx.stroke();
+          if (isPulling && index === 0) {
+            ctx.fillStyle = "#2B2019";
+            ctx.beginPath();
+            ctx.arc(r * strand.bend * 0.62 + sway, endY, 2.1 * u, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        });
+        ctx.fillStyle = "rgba(255,244,224," + (0.16 + spot.soft * 0.24).toFixed(3) + ")";
+        ctx.beginPath();
+        ctx.ellipse(-r * 0.28, r * 0.12, r * 0.24, r * 0.3, -0.5, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (spot.type === "blackhead" || spot.type === "deep" || spot.type === "glitter") {
         const dark = ctx.createRadialGradient(-r * 0.2, -r * 0.25, r * 0.1, 0, 0, r * 1.03);
         dark.addColorStop(0, "rgba(92,51,38,0.42)");
         dark.addColorStop(0.72, "rgba(67,37,29,0.64)");
@@ -3898,27 +4586,68 @@
         ctx.stroke();
       }
 
-      if (isPulling) {
-        const lift = spot.pull * 27 * u;
-        ctx.strokeStyle = "rgba(136,82,48,0.76)";
-        ctx.lineWidth = Math.max(2, (5.5 - spot.pull * 3.5) * u);
-        ctx.lineCap = "round";
+      if (run.hand.targetId === spot.id && spot.pull > 0) {
+        if (spot.type === "milia") {
+          const lift = spot.pull * 27 * u;
+          ctx.strokeStyle = "rgba(136,82,48,0.76)";
+          ctx.lineWidth = Math.max(2, (5.5 - spot.pull * 3.5) * u);
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.moveTo(0, -r * 0.2 - lift);
+          ctx.quadraticCurveTo(4 * u, -lift * 0.5, 0, -r * 0.25);
+          ctx.stroke();
+          const pearl = ctx.createRadialGradient(-r * 0.3, -r * 0.5 - lift, 1, 0, -r * 0.55 - lift, r);
+          pearl.addColorStop(0, "#FFFFFF");
+          pearl.addColorStop(0.55, "#F8EBDA");
+          pearl.addColorStop(1, "#D9BD9C");
+          ctx.fillStyle = pearl;
+          ctx.beginPath();
+          ctx.ellipse(0, -r * 0.55 - lift, r * (0.58 - spot.pull * 0.08), r * (0.76 + spot.pull * 0.25), 0.08, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "rgba(255,255,252,0.7)";
+          ctx.beginPath();
+          ctx.ellipse(-r * 0.17, -r * 0.8 - lift, r * 0.14, r * 0.24, 0.1, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (spot.type === "hair") {
+          ctx.strokeStyle = "rgba(255,244,224," + (0.3 + spot.pull * 0.4).toFixed(3) + ")";
+          ctx.lineWidth = 1.4 * u;
+          ctx.beginPath();
+          ctx.arc(0, r * 0.1, r * (1 + spot.pull * 0.35), 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+
+      if (isSuction) {
+        const power = run.suction || 0;
+        const ringR = r + (16 - power * 8) * u;
+        ctx.save();
+        ctx.rotate(time * 1.6);
+        ctx.strokeStyle = "rgba(255,250,238,0.8)";
+        ctx.lineWidth = 2 * u;
+        ctx.setLineDash([5 * u, 5 * u]);
         ctx.beginPath();
-        ctx.moveTo(0, -r * 0.2 - lift);
-        ctx.quadraticCurveTo(4 * u, -lift * 0.5, 0, -r * 0.25);
+        ctx.arc(0, 0, ringR, 0, Math.PI * 2);
         ctx.stroke();
-        const gradient = ctx.createLinearGradient(-r, -lift - r, r, -lift + r);
-        gradient.addColorStop(0, "#D3A26E");
-        gradient.addColorStop(0.55, "#9E6941");
-        gradient.addColorStop(1, "#6B4228");
-        ctx.fillStyle = gradient;
+        ctx.setLineDash([]);
+        ctx.restore();
+        ctx.strokeStyle = "rgba(46,40,35,0.16)";
+        ctx.lineWidth = 4 * u;
         ctx.beginPath();
-        ctx.ellipse(0, -r * 0.55 - lift, r * (0.58 - spot.pull * 0.08), r * (0.76 + spot.pull * 0.25), 0.08, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = "rgba(255,240,213,0.52)";
+        ctx.arc(0, 0, ringR + 3 * u, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * power);
+        ctx.stroke();
+        ctx.strokeStyle = "rgba(255,252,242,0.92)";
+        ctx.lineWidth = 2 * u;
         ctx.beginPath();
-        ctx.ellipse(-r * 0.17, -r * 0.8 - lift, r * 0.14, r * 0.24, 0.1, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.arc(0, 0, ringR + 3 * u, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * power);
+        ctx.stroke();
+        for (let i = 0; i < 4; i += 1) {
+          const a = time * 2.2 + i * (Math.PI / 2);
+          const dist = ringR + 14 * u - ((time * 26) % (14 * u));
+          ctx.fillStyle = "rgba(255,250,236," + (0.25 + power * 0.5).toFixed(3) + ")";
+          ctx.beginPath();
+          ctx.arc(Math.cos(a) * dist, Math.sin(a) * dist, 1.8 * u, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
 
       if (run.pressureTarget === spot.id) {
@@ -4023,9 +4752,14 @@
       const cellW = stage.w / GRID_COLS;
       const cellH = stage.h / GRID_ROWS;
       const trails = run.trail;
+      const trailColors = {
+        cold: "213,240,248",
+        toner: "224,243,239",
+        cream: "255,232,209"
+      };
       trails.forEach(function (trail) {
         const a = clamp(trail.life / trail.max, 0, 1);
-        const color = trail.type === "toner" ? "224,243,239" : "255,232,209";
+        const color = trailColors[trail.type] || trailColors.toner;
         const gradient = ctx.createRadialGradient(trail.x, trail.y, 2, trail.x, trail.y, trail.size * 1.5);
         gradient.addColorStop(0, "rgba(" + color + "," + (0.13 * a).toFixed(3) + ")");
         gradient.addColorStop(0.55, "rgba(" + color + "," + (0.055 * a).toFixed(3) + ")");
@@ -4035,7 +4769,8 @@
         ctx.arc(trail.x, trail.y, trail.size * 1.5, 0, Math.PI * 2);
         ctx.fill();
       });
-      const grids = [run.tonerGrid, run.creamGrid];
+      const grids = [run.coldGrid, run.tonerGrid, run.creamGrid];
+      const sparkColors = ["#DDF3F8", "#E7F5F1", "#FFE8CE"];
       grids.forEach(function (grid, gridIndex) {
         for (let i = 0; i < grid.length; i += 1) {
           if (!grid[i]) continue;
@@ -4045,10 +4780,16 @@
           const cy = stage.y + (row + 0.5) * cellH;
           const phase = time * 1.25 + i * 0.83 + gridIndex;
           const alpha = 0.12 + 0.1 * (0.5 + 0.5 * Math.sin(phase));
-          drawSparkShape(cx + Math.sin(i * 2.7) * cellW * 0.23, cy + Math.cos(i * 1.9) * cellH * 0.22, (2 + (i % 3)) * view.u, gridIndex === 0 ? "#E7F5F1" : "#FFE8CE", alpha);
+          drawSparkShape(
+            cx + Math.sin(i * 2.7) * cellW * 0.23,
+            cy + Math.cos(i * 1.9) * cellH * 0.22,
+            (2 + (i % 3)) * view.u,
+            sparkColors[gridIndex],
+            alpha
+          );
         }
       });
-      const coverage = careCoverage(0) * 0.5 + careCoverage(1) * 0.5;
+      const coverage = (careCoverage(0) + careCoverage(1) + careCoverage(2)) / 3;
       if (coverage > 0) {
         const glow = ctx.createRadialGradient(stage.x + stage.w * 0.5, stage.y + stage.h * 0.46, 10, stage.x + stage.w * 0.5, stage.y + stage.h * 0.46, stage.w * 0.72);
         glow.addColorStop(0, "rgba(255,247,235," + (coverage * 0.1).toFixed(3) + ")");
@@ -4056,6 +4797,114 @@
         ctx.fillStyle = glow;
         ctx.fillRect(0, stage.y, view.w, stage.h);
       }
+    }
+
+    function drawPeelFlash() {
+      if (!run || !run.peelFlash) return;
+      const flash = run.peelFlash;
+      const u = view.u;
+      const progress = clamp(1 - flash.life / flash.max, 0, 1);
+      const ease = easeOutCubic(progress);
+      const alpha = progress < 0.72 ? 1 : clamp((1 - progress) / 0.28, 0, 1);
+      const lift = ease * 74 * u;
+      const grow = 0.94 + ease * 0.22;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(flash.x, flash.y - lift);
+      ctx.rotate(-ease * 0.22);
+      ctx.scale(grow, grow * (0.72 + ease * 0.28));
+
+      ctx.save();
+      ctx.shadowColor = "rgba(45,29,20,0.28)";
+      ctx.shadowBlur = 16 * u;
+      ctx.shadowOffsetY = 10 * u;
+      const rng = seededRandom(flash.seed);
+      const blobs = 9;
+      ctx.beginPath();
+      for (let i = 0; i <= blobs; i += 1) {
+        const a = (i / blobs) * Math.PI * 2;
+        const wobble = 0.82 + rng() * 0.2;
+        const px = Math.cos(a) * flash.r * wobble * 0.94;
+        const py = Math.sin(a) * flash.r * wobble * 0.8;
+        if (i === 0) ctx.moveTo(px, py);
+        else {
+          const prev = ((i - 0.5) / blobs) * Math.PI * 2;
+          ctx.quadraticCurveTo(
+            Math.cos(prev) * flash.r * 1.07,
+            Math.sin(prev) * flash.r * 0.86,
+            px,
+            py
+          );
+        }
+      }
+      ctx.closePath();
+      ctx.fillStyle = "rgba(244,226,207,0.9)";
+      ctx.fill();
+      ctx.restore();
+      ctx.strokeStyle = "rgba(255,251,242,0.92)";
+      ctx.lineWidth = 1.6 * u;
+      ctx.stroke();
+
+      const rng2 = seededRandom(flash.seed);
+      ctx.fillStyle = "rgba(160,104,66,0.62)";
+      for (let i = 0; i < Math.min(14, flash.count * 2 + 4); i += 1) {
+        const px = (rng2() - 0.5) * flash.r * 1.25;
+        const py = (rng2() - 0.5) * flash.r * 1.02;
+        const pr = (2 + rng2() * 3) * u;
+        ctx.beginPath();
+        ctx.ellipse(px, py, pr, pr * 1.25, rng2() * 1.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      const label = "整片带走 " + flash.count + " 颗";
+      const tw = measure(label, 11, 600, false) + 22;
+      const labelY = flash.y - lift - flash.r * 0.82 - 20 * u;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = rgba(theme().dark, 0.9);
+      ctx.fillRect(flash.x - tw / 2, labelY, tw, 26);
+      text(label, flash.x, labelY + 13.5, 11, theme().onDark, 600, false, "center", "middle");
+      ctx.restore();
+    }
+
+    function drawWipeTrails() {
+      if (!run || !run.wipeTrails.length) return;
+      const u = view.u;
+      run.wipeTrails.forEach(function (trail) {
+        const a = clamp(trail.life / trail.max, 0, 1);
+        const radius = trail.size * (0.82 + (1 - a) * 0.3);
+        const sheen = ctx.createRadialGradient(
+          trail.x - radius * 0.2,
+          trail.y - radius * 0.2,
+          2,
+          trail.x,
+          trail.y,
+          radius
+        );
+        sheen.addColorStop(0, "rgba(255,253,244," + (0.3 * a).toFixed(3) + ")");
+        sheen.addColorStop(0.55, "rgba(222,242,236," + (0.15 * a).toFixed(3) + ")");
+        sheen.addColorStop(1, "rgba(222,242,236,0)");
+        ctx.fillStyle = sheen;
+        ctx.beginPath();
+        ctx.arc(trail.x, trail.y, radius, 0, Math.PI * 2);
+        ctx.fill();
+        const rng = seededRandom(trail.seed);
+        for (let i = 0; i < 3; i += 1) {
+          const bx = trail.x + (rng() - 0.5) * radius * 1.05;
+          const by = trail.y + (rng() - 0.5) * radius * 0.8;
+          const br = (1 + rng() * 1.8) * u;
+          ctx.fillStyle = "rgba(255,255,250," + (0.55 * a).toFixed(3) + ")";
+          ctx.beginPath();
+          ctx.arc(bx, by, br, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.strokeStyle = "rgba(255,255,250," + (0.24 * a).toFixed(3) + ")";
+        ctx.lineWidth = 1 * u;
+        ctx.beginPath();
+        ctx.arc(trail.x, trail.y, radius * 0.68, Math.PI * 1.08, Math.PI * 1.52);
+        ctx.stroke();
+      });
     }
 
     function drawParticles() {
@@ -4097,6 +4946,53 @@
           ctx.fillStyle = particle.color;
           ctx.beginPath();
           ctx.arc(0, 0, particle.size, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (particle.shape === "hair") {
+          ctx.strokeStyle = particle.color;
+          ctx.lineWidth = Math.max(1.2, particle.size * 0.17);
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.moveTo(-particle.size * 0.5, particle.size * 0.5);
+          ctx.bezierCurveTo(
+            particle.size * 0.2,
+            particle.size * 0.15,
+            -particle.size * 0.25,
+            -particle.size * 0.2,
+            particle.size * 0.42,
+            -particle.size * 0.62
+          );
+          ctx.moveTo(-particle.size * 0.22, particle.size * 0.45);
+          ctx.bezierCurveTo(
+            particle.size * 0.35,
+            particle.size * 0.05,
+            -particle.size * 0.05,
+            -particle.size * 0.3,
+            particle.size * 0.58,
+            -particle.size * 0.36
+          );
+          ctx.stroke();
+        } else if (particle.shape === "ring") {
+          ctx.strokeStyle = particle.color;
+          ctx.lineWidth = Math.max(1.4, particle.size * 0.24);
+          ctx.beginPath();
+          ctx.arc(0, 0, particle.size * (0.7 + (1 - life) * 1.6), 0, Math.PI * 2);
+          ctx.stroke();
+        } else if (particle.shape === "ice") {
+          const s = particle.size;
+          ctx.fillStyle = particle.color;
+          ctx.beginPath();
+          ctx.moveTo(0, -s * 1.1);
+          ctx.lineTo(s * 0.72, 0);
+          ctx.lineTo(0, s * 1.1);
+          ctx.lineTo(-s * 0.72, 0);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = "rgba(255,255,255,0.72)";
+          ctx.beginPath();
+          ctx.moveTo(0, -s * 1.1);
+          ctx.lineTo(s * 0.72, 0);
+          ctx.lineTo(0, 0);
+          ctx.closePath();
           ctx.fill();
         } else {
           ctx.fillStyle = particle.color;
@@ -4151,12 +5047,23 @@
       const y = hand.y;
       const inStage = x > 4 && x < view.w - 4 && y > stage.y - 24 && y < stage.y + stage.h + 34;
       if (!inStage && !hand.down) return;
-      const tool = run.phase === 0 ? "towel" : run.phase === 2 ? (run.careStep === 0 ? "toner" : "cream") : run.tool;
+      const tool =
+        run.phase === 0
+          ? "towel"
+          : run.phase === 2
+            ? run.careStep === 0
+              ? "cold"
+              : run.careStep === 1
+                ? "toner"
+                : "cream"
+            : run.tool;
 
       ctx.save();
       if (tool === "towel") {
+        const pressing = hand.down ? 1 : 0;
         ctx.translate(x, y + 4 * u);
         ctx.rotate(-0.12 + Math.sin((run.elapsed || 0) * 2.4) * (hand.down ? 0.025 : 0));
+        if (pressing) ctx.scale(0.96, 0.92);
         ctx.shadowColor = "rgba(62,37,24,0.28)";
         ctx.shadowBlur = 14 * u;
         ctx.shadowOffsetY = 6 * u;
@@ -4164,14 +5071,19 @@
         cloth.addColorStop(0, "rgba(255,252,244,0.94)");
         cloth.addColorStop(0.55, "rgba(243,229,211,0.9)");
         cloth.addColorStop(1, "rgba(222,198,172,0.86)");
-        rrPath(ctx, -46 * u, -27 * u, 92 * u, 54 * u, 18 * u);
+        rrPath(ctx, -46 * u, -27 * u, 92 * u, 54 * u, 4 * u);
         ctx.fillStyle = cloth;
         ctx.fill();
         ctx.shadowColor = "transparent";
         ctx.strokeStyle = "rgba(255,250,240,0.72)";
         ctx.lineWidth = 1.3 * u;
         ctx.stroke();
-        rrPath(ctx, -42 * u, -16 * u, 84 * u, 38 * u, 14 * u);
+        ctx.beginPath();
+        ctx.moveTo(-44 * u, -9 * u);
+        ctx.lineTo(44 * u, -9 * u);
+        ctx.strokeStyle = "rgba(174,137,102,0.26)";
+        ctx.stroke();
+        rrPath(ctx, -42 * u, -16 * u, 84 * u, 38 * u, 2 * u);
         ctx.strokeStyle = "rgba(174,137,102,0.24)";
         ctx.stroke();
         ctx.strokeStyle = "rgba(173,137,105,0.22)";
@@ -4192,6 +5104,16 @@
         ctx.restore();
         if (hand.down) {
           ctx.save();
+          const heat = 0.3 + 0.25 * Math.sin(time * 5);
+          ctx.strokeStyle = "rgba(255,236,206," + heat.toFixed(3) + ")";
+          ctx.lineWidth = 1.5 * u;
+          ctx.beginPath();
+          ctx.ellipse(x, y + 2 * u, 54 * u, 36 * u, -0.12, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.strokeStyle = "rgba(255,246,224," + (heat * 0.6).toFixed(3) + ")";
+          ctx.beginPath();
+          ctx.ellipse(x, y + 2 * u, 64 * u, 44 * u, -0.12, 0, Math.PI * 2);
+          ctx.stroke();
           drawSteamCurl(x - 2 * u, y - 33 * u, u, 0.45);
           ctx.restore();
         }
@@ -4200,7 +5122,12 @@
 
       if (tool === "extractor") {
         const ringR = lerp(17, 13.2, run.pressure || 0) * u;
+        const squeeze = run.pressure || 0;
         ctx.save();
+        if (squeeze > 0.55) {
+          const jitter = (squeeze - 0.55) * 2.4 * u;
+          ctx.translate(Math.sin(time * 46) * jitter, Math.cos(time * 39) * jitter * 0.8);
+        }
         ctx.shadowColor = "rgba(39,29,25,0.32)";
         ctx.shadowBlur = 9 * u;
         ctx.shadowOffsetY = 5 * u;
@@ -4237,6 +5164,19 @@
         ctx.beginPath();
         ctx.arc(x, y, ringR + 0.7 * u, Math.PI * 1.06, Math.PI * 1.62);
         ctx.stroke();
+        if (squeeze > 0.04) {
+          ctx.strokeStyle = "rgba(255,248,234," + (0.32 + squeeze * 0.5).toFixed(3) + ")";
+          ctx.lineWidth = 1.6 * u;
+          for (let i = 0; i < 4; i += 1) {
+            const a = i * (Math.PI / 2) + Math.PI / 4;
+            const inner = ringR + 6 * u;
+            const outer = ringR + (11 + squeeze * 4) * u;
+            ctx.beginPath();
+            ctx.moveTo(x + Math.cos(a) * outer, y + Math.sin(a) * outer);
+            ctx.lineTo(x + Math.cos(a) * inner, y + Math.sin(a) * inner);
+            ctx.stroke();
+          }
+        }
         ctx.restore();
         ctx.restore();
         return;
@@ -4265,6 +5205,13 @@
         ctx.beginPath();
         ctx.arc(x, y, 2.1 * u, 0, Math.PI * 2);
         ctx.fill();
+        if (hand.down) {
+          ctx.strokeStyle = "rgba(255,250,238,0.9)";
+          ctx.lineWidth = 1.6 * u;
+          ctx.beginPath();
+          ctx.arc(x, y, 7 * u + Math.sin(time * 18) * 1.4 * u, 0, Math.PI * 2);
+          ctx.stroke();
+        }
         ctx.restore();
         ctx.restore();
         return;
@@ -4272,6 +5219,11 @@
 
       if (tool === "tweezers") {
         const open = run.hand.targetId ? 1 : 0;
+        const grip = run.hand.targetId
+          ? run.spots.reduce(function (value, spot) {
+              return spot.id === run.hand.targetId ? Math.max(value, spot.pull || 0) : value;
+            }, 0)
+          : 0;
         ctx.save();
         ctx.translate(x, y);
         ctx.rotate(-0.18);
@@ -4301,10 +5253,17 @@
         ctx.bezierCurveTo(9 * u, -18 * u, 20 * u, -38 * u, 14 * u, -57 * u);
         ctx.stroke();
         if (open) {
-          ctx.fillStyle = "rgba(255,248,230,0.86)";
+          ctx.fillStyle = "rgba(255,248,230," + (0.5 + grip * 0.4).toFixed(3) + ")";
           ctx.beginPath();
-          ctx.arc(0, 1 * u, 3.4 * u, 0, Math.PI * 2);
+          ctx.arc(0, 1 * u, (3.4 - grip * 1.2) * u, 0, Math.PI * 2);
           ctx.fill();
+          if (grip > 0.15) {
+            ctx.strokeStyle = "rgba(255,246,226,0.7)";
+            ctx.lineWidth = 1.4 * u;
+            ctx.beginPath();
+            ctx.arc(0, 1 * u, (9 + grip * 6) * u, -Math.PI * 0.9, -Math.PI * 0.1);
+            ctx.stroke();
+          }
         }
         ctx.restore();
         ctx.restore();
@@ -4313,6 +5272,10 @@
 
       if (tool === "mask") {
         ctx.save();
+        const rubbing = run.hand.rubbing && hand.down;
+        if (rubbing) {
+          ctx.translate(Math.sin(time * 22) * 2.4 * u, Math.cos(time * 19) * 1.8 * u);
+        }
         ctx.strokeStyle = "rgba(255,250,240,0.88)";
         ctx.lineWidth = 1.8 * u;
         ctx.setLineDash([5 * u, 5 * u]);
@@ -4339,6 +5302,168 @@
         ctx.ellipse(x + 11 * u, y - 13 * u, 8 * u, 4.5 * u, -0.55, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
+        ctx.restore();
+        return;
+      }
+
+      if (tool === "suction") {
+        const power = run.suction || 0;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(-0.58);
+        ctx.shadowColor = "rgba(36,28,24,0.3)";
+        ctx.shadowBlur = 10 * u;
+        ctx.shadowOffsetY = 5 * u;
+        // glass tube body
+        const tube = ctx.createLinearGradient(-8 * u, 0, 8 * u, 0);
+        tube.addColorStop(0, "rgba(255,255,252,0.94)");
+        tube.addColorStop(0.45, "rgba(232,242,240,0.82)");
+        tube.addColorStop(1, "rgba(188,205,204,0.86)");
+        ctx.fillStyle = tube;
+        ctx.beginPath();
+        ctx.moveTo(-3.4 * u, 0);
+        ctx.lineTo(-8.5 * u, 14 * u);
+        ctx.lineTo(-8.5 * u, 46 * u);
+        ctx.lineTo(8.5 * u, 46 * u);
+        ctx.lineTo(8.5 * u, 14 * u);
+        ctx.lineTo(3.4 * u, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.shadowColor = "transparent";
+        ctx.strokeStyle = "rgba(71,82,80,0.48)";
+        ctx.lineWidth = 1.2 * u;
+        ctx.stroke();
+        // rubber bulb
+        const bulb = ctx.createLinearGradient(-10 * u, 44 * u, 10 * u, 70 * u);
+        bulb.addColorStop(0, "#4A4642");
+        bulb.addColorStop(1, "#221F1D");
+        ctx.fillStyle = bulb;
+        rrPath(ctx, -10.5 * u, 46 * u, 21 * u, 24 * u, 9 * u);
+        ctx.fill();
+        ctx.fillStyle = "rgba(255,255,252,0.28)";
+        ctx.beginPath();
+        ctx.ellipse(-4 * u, 53 * u, 2.2 * u, 5 * u, 0.2, 0, Math.PI * 2);
+        ctx.fill();
+        // liquid droplet inside the tube
+        ctx.fillStyle = "rgba(224,190,120," + (0.2 + power * 0.6).toFixed(3) + ")";
+        ctx.fillRect(-4.6 * u, 30 * u - power * 10 * u, 9.2 * u, 14 * u + power * 10 * u);
+        ctx.restore();
+        // suction rings at the tip
+        const pulse = 0.5 + 0.5 * Math.sin(time * 9);
+        for (let i = 0; i < 3; i += 1) {
+          const a = (1 - ((time * 1.4 + i / 3) % 1));
+          const ring = (8 + (1 - a) * 26) * u;
+          ctx.strokeStyle = "rgba(255,250,238," + (a * (0.3 + power * 0.5)).toFixed(3) + ")";
+          ctx.lineWidth = 1.6 * u;
+          ctx.beginPath();
+          ctx.arc(x, y, ring, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        if (hand.down) {
+          ctx.fillStyle = "rgba(255,248,230," + (0.4 + pulse * 0.4).toFixed(3) + ")";
+          ctx.beginPath();
+          ctx.arc(x, y, 3.2 * u, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+        return;
+      }
+
+      if (tool === "wipe") {
+        ctx.save();
+        ctx.translate(x, y);
+        const drag = hand.down ? 1 : 0;
+        ctx.rotate(-0.34 + drag * Math.sin(time * 6) * 0.05);
+        if (drag) ctx.scale(1.04, 0.92);
+        ctx.shadowColor = "rgba(36,30,24,0.28)";
+        ctx.shadowBlur = 12 * u;
+        ctx.shadowOffsetY = 5 * u;
+        const cloth = ctx.createLinearGradient(-34 * u, -26 * u, 34 * u, 26 * u);
+        cloth.addColorStop(0, "rgba(255,255,252,0.97)");
+        cloth.addColorStop(0.6, "rgba(238,248,246,0.95)");
+        cloth.addColorStop(1, "rgba(208,228,224,0.92)");
+        rrPath(ctx, -34 * u, -24 * u, 68 * u, 48 * u, 3 * u);
+        ctx.fillStyle = cloth;
+        ctx.fill();
+        ctx.shadowColor = "transparent";
+        ctx.strokeStyle = "rgba(82,110,106,0.42)";
+        ctx.lineWidth = 1.1 * u;
+        ctx.stroke();
+        // embossed dots on the wet wipe
+        ctx.fillStyle = "rgba(120,158,152,0.3)";
+        for (let row = 0; row < 3; row += 1) {
+          for (let col = 0; col < 4; col += 1) {
+            ctx.beginPath();
+            ctx.arc((-22 + col * 14) * u, (-11 + row * 11) * u, 1.3 * u, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        ctx.strokeStyle = "rgba(255,255,252,0.85)";
+        ctx.lineWidth = 1.2 * u;
+        ctx.beginPath();
+        ctx.moveTo(-30 * u, 0);
+        ctx.lineTo(30 * u, -2 * u);
+        ctx.stroke();
+        // moisture glints
+        for (let i = 0; i < 3; i += 1) {
+          const a = time * 2.4 + i * 2.1;
+          ctx.fillStyle = "rgba(226,246,246," + (0.35 + 0.25 * Math.sin(a)).toFixed(3) + ")";
+          ctx.beginPath();
+          ctx.arc((22 - i * 22) * u, -26 * u - (i === 1 ? 4 : 0) * u, 2 * u, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+        ctx.restore();
+        return;
+      }
+
+      if (tool === "cold") {
+        ctx.save();
+        ctx.translate(x, y);
+        const pressing = hand.down ? 1 : 0;
+        ctx.rotate(-0.16 + Math.sin(time * 2.2) * 0.04);
+        if (pressing) ctx.scale(0.96, 0.92);
+        ctx.shadowColor = "rgba(30,44,52,0.26)";
+        ctx.shadowBlur = 12 * u;
+        ctx.shadowOffsetY = 5 * u;
+        const pad = ctx.createLinearGradient(-38 * u, -32 * u, 38 * u, 32 * u);
+        pad.addColorStop(0, "rgba(240,252,255,0.96)");
+        pad.addColorStop(0.55, "rgba(208,238,247,0.93)");
+        pad.addColorStop(1, "rgba(166,212,227,0.9)");
+        rrPath(ctx, -38 * u, -32 * u, 76 * u, 64 * u, 4 * u);
+        ctx.fillStyle = pad;
+        ctx.fill();
+        ctx.shadowColor = "transparent";
+        ctx.strokeStyle = "rgba(70,120,136,0.5)";
+        ctx.lineWidth = 1.2 * u;
+        ctx.stroke();
+        ctx.strokeStyle = "rgba(255,255,255,0.6)";
+        ctx.beginPath();
+        ctx.moveTo(-33 * u, -27 * u);
+        ctx.lineTo(33 * u, -27 * u);
+        ctx.stroke();
+        drawIcon("cold", 0, 0, 26 * u, "rgba(44,104,124,0.72)", 1.7);
+        for (let i = 0; i < 3; i += 1) {
+          const a = time * 1.8 + i * 2.1;
+          ctx.fillStyle = "rgba(255,255,255," + (0.4 + 0.3 * Math.sin(a)).toFixed(3) + ")";
+          ctx.beginPath();
+          ctx.arc((20 - i * 20) * u, (-12 + (i % 2) * 20) * u, 2.1 * u, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+        if (pressing) {
+          ctx.save();
+          const mist = 0.3 + 0.2 * Math.sin(time * 4);
+          ctx.strokeStyle = "rgba(226,246,252," + mist.toFixed(3) + ")";
+          ctx.lineWidth = 1.6 * u;
+          ctx.beginPath();
+          ctx.ellipse(x, y, 48 * u, 40 * u, -0.16, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.ellipse(x, y, 58 * u, 48 * u, -0.16, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
         ctx.restore();
         return;
       }
@@ -4372,6 +5497,17 @@
         ctx.beginPath();
         ctx.ellipse(x + 15 * u, y - 20 * u, 4.5 * u, 6.5 * u, 0.4, 0, Math.PI * 2);
         ctx.fill();
+        if (hand.down) {
+          const wet = 0.35 + 0.25 * Math.sin(time * 5);
+          ctx.strokeStyle = "rgba(214,240,236," + wet.toFixed(3) + ")";
+          ctx.lineWidth = 1.5 * u;
+          ctx.beginPath();
+          ctx.arc(x, y, 35 * u, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(x, y, 42 * u, 0, Math.PI * 2);
+          ctx.stroke();
+        }
         ctx.restore();
         ctx.restore();
         return;
@@ -4402,6 +5538,13 @@
         ctx.beginPath();
         ctx.arc(x + 1 * u, y + 1 * u, 13 * u, -0.5, 2.2);
         ctx.stroke();
+        if (hand.down) {
+          ctx.strokeStyle = "rgba(255,244,226,0.55)";
+          ctx.lineWidth = 1.4 * u;
+          ctx.beginPath();
+          ctx.arc(x, y, (24 + Math.sin(time * 5) * 2) * u, time * 1.4, time * 1.4 + Math.PI * 1.4);
+          ctx.stroke();
+        }
         ctx.restore();
         ctx.restore();
         return;
@@ -4412,103 +5555,88 @@
     function drawPlayHud(stage, dockTop) {
       const t = theme();
       const w = view.w;
-      const u = view.u;
       const top = view.safeTop;
-      const backCx = 32;
-      const helpCx = w - 32;
-      const barCy = top + 30;
+      const barY = top + 8;
+      const barH = 34;
+      const btn = 34;
 
-      ctx.save();
-      ctx.shadowColor = "rgba(45,31,23,0.16)";
-      ctx.shadowBlur = 12;
-      ctx.shadowOffsetY = 3;
-      ctx.fillStyle = rgba(t.paper, 0.92);
-      ctx.beginPath();
-      ctx.arc(backCx, barCy, 18, 0, Math.PI * 2);
-      ctx.arc(helpCx, barCy, 18, 0, Math.PI * 2);
-      rrPath(ctx, 58, top + 9, w - 116, 42, 19);
-      ctx.fill();
-      ctx.restore();
-      ctx.strokeStyle = rgba(t.ink, 0.13);
+      ctx.fillStyle = rgba(t.paper, 0.95);
+      ctx.fillRect(14, barY, btn, barH);
+      ctx.strokeStyle = rgba(t.ink, 0.55);
       ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.arc(backCx, barCy, 18, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(helpCx, barCy, 18, 0, Math.PI * 2);
-      ctx.stroke();
-      rrStroke(58, top + 9, w - 116, 42, 19, rgba(t.ink, 0.12), 1);
-      drawIcon("back", backCx, barCy, 19, t.ink, 1.8);
-      drawIcon("help", helpCx, barCy, 19, t.ink, 1.7);
-      addHit(14, top + 12, 36, 36, "play-back", "暂停与返回", function () {
+      ctx.strokeRect(14.5, barY + 0.5, btn - 1, barH - 1);
+      drawIcon("back", 14 + btn / 2, barY + barH / 2, 18, t.ink, 1.8);
+      addHit(10, barY - 4, btn + 8, barH + 8, "play-back", "暂停与返回", function () {
         openModal("pause");
       });
-      addHit(w - 50, top + 12, 36, 36, "play-help", "玩法说明", function () {
+
+      const helpX = w - 14 - btn;
+      ctx.fillStyle = rgba(t.paper, 0.95);
+      ctx.fillRect(helpX, barY, btn, barH);
+      ctx.strokeStyle = rgba(t.ink, 0.55);
+      ctx.strokeRect(helpX + 0.5, barY + 0.5, btn - 1, barH - 1);
+      drawIcon("help", helpX + btn / 2, barY + barH / 2, 18, t.ink, 1.7);
+      addHit(helpX - 4, barY - 4, btn + 8, barH + 8, "play-help", "玩法说明", function () {
         sound("tap");
         openModal("help");
       });
-      const caseLabel = run.mode === "case" ? "预约 " + run.caseDef.no : run.mode === "daily" ? "每日微距" : "自由护理";
-      text(caseLabel + " · " + phaseName(), w / 2, top + 22, 9.2, t.accent, 600, false, "center", "middle");
-      text(fitText(run.caseDef.title, w - 138, 13.5, 600, true), w / 2, top + 38, 13.5, t.ink, 600, true, "center", "middle");
 
-      const stepY = top + 60;
-      const stepGap = 6;
+      const stripX = 14 + btn + 8;
+      const stripW = w - stripX * 2;
+      ctx.fillStyle = rgba(t.paper, 0.95);
+      ctx.fillRect(stripX, barY, stripW, barH);
+      ctx.strokeStyle = rgba(t.ink, 0.24);
+      ctx.strokeRect(stripX + 0.5, barY + 0.5, stripW - 1, barH - 1);
+      const modeLabel = run.mode === "case" ? "预约 " + run.caseDef.no : run.mode === "daily" ? "每日微距" : "自由护理";
+      text(modeLabel + " · " + phaseName(), stripX + 10, barY + 12, 9.2, t.accent, 600, false, "left", "middle");
+      text(formatClock(run.elapsed), stripX + stripW - 10, barY + 12, 9.6, t.muted, 600, false, "right", "middle");
+      text(fitText(run.caseDef.title, stripW - 20, 12.5, 600, true), stripX + 10, barY + 24.5, 12.5, t.ink, 600, true, "left", "middle");
+      addHit(stripX, barY, stripW, barH, "play-hud-title", "当前进度", function () {});
+
+      const stepY = barY + barH + 5;
+      const stepH = 34;
+      const stepGap = 4;
       const stepW = (w - 28 - stepGap * 2) / 3;
       const labels = ["热敷", "净肤", "修护"];
+      let stepNote = "";
+      if (run.phase === 0) stepNote = Math.round((warmedCount() / Math.max(1, run.spots.length)) * 100) + "%";
+      else if (run.phase === 1) stepNote = run.clearCount + "/" + run.spots.length;
+      else stepNote = Math.round(careCoverage(run.careStep) * 100) + "%";
       labels.forEach(function (label, index) {
         const x = 14 + index * (stepW + stepGap);
         const current = index === run.phase;
         const done = index < run.phase;
-        const pulse = current && run.phasePulse > 0 ? 1 + run.phasePulse * 0.14 : 1;
+        const pulse = current && run.phasePulse > 0 ? 1 + run.phasePulse * 0.05 : 1;
         ctx.save();
-        ctx.translate(x + stepW / 2, stepY + 15.5);
+        ctx.translate(x + stepW / 2, stepY + stepH / 2);
         ctx.scale(pulse, pulse);
-        rrFill(-stepW / 2, -15.5, stepW, 31, 15.5, current ? t.dark : done ? rgba(t.card, 0.9) : rgba(t.card, 0.65));
-        if (!current) rrStroke(-stepW / 2, -15.5, stepW, 31, 15.5, rgba(t.ink, done ? 0.16 : 0.08), 1);
-        const fg = current ? t.onDark : done ? t.accent : t.muted;
-        const cx = -stepW / 2 + 20;
+        ctx.fillStyle = current ? t.dark : rgba(t.paper, done ? 0.92 : 0.64);
+        ctx.fillRect(-stepW / 2, -stepH / 2, stepW, stepH);
+        ctx.strokeStyle = current ? t.dark : rgba(t.ink, done ? 0.42 : 0.18);
+        ctx.lineWidth = 1;
+        ctx.strokeRect(-stepW / 2 + 0.5, -stepH / 2 + 0.5, stepW - 1, stepH - 1);
+        const fg = current ? t.onDark : done ? t.ink : t.muted;
+        text((index + 1) + " " + label, -stepW / 2 + 10, 0.5, 11.5, fg, current || done ? 600 : 500, false, "left", "middle");
         if (done) {
-          ctx.fillStyle = t.accent;
-          ctx.beginPath();
-          ctx.arc(cx, 0, 8.5, 0, Math.PI * 2);
-          ctx.fill();
-          drawIcon("check", cx, 0, 11, t.onDark, 2);
-        } else {
-          ctx.strokeStyle = current ? rgba(t.onDark, 0.52) : rgba(t.muted, 0.45);
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.arc(cx, 0, 8.5, 0, Math.PI * 2);
-          ctx.stroke();
-          text(index + 1, cx, 0.5, 9.5, fg, 600, false, "center", "middle");
+          drawIcon("check", stepW / 2 - 15, 0, 13, t.accent, 2);
+        } else if (current) {
+          text(stepNote, stepW / 2 - 10, 0.5, 10.2, t.onDark, 600, false, "right", "middle");
         }
-        text(label, cx + 16, 0.5, 11.5, fg, current || done ? 600 : 500, false, "left", "middle");
         ctx.restore();
       });
+      addHit(14, stepY, w - 28, stepH, "play-hud-steps", "护理阶段", function () {});
 
-      const statusY = top + 98;
-      let leftLabel = "";
-      if (run.phase === 0) leftLabel = "已软化 " + warmedCount() + " / " + run.spots.length;
-      else if (run.phase === 1) leftLabel = "已清 " + run.clearCount + " / " + run.spots.length;
-      else leftLabel = (run.careStep === 0 ? "爽肤" : "修护") + " " + Math.round(careCoverage(run.careStep) * 100) + "%";
-      const leftW = measure(leftLabel, 10.5, 600, false) + 22;
-      rrFill(14, statusY, leftW, 24, 12, rgba(t.card, 0.88));
-      rrStroke(14, statusY, leftW, 24, 12, rgba(t.ink, 0.1), 1);
-      text(leftLabel, 14 + leftW / 2, statusY + 12.5, 10.5, t.ink, 600, false, "center", "middle");
-      const timer = formatClock(run.elapsed);
-      const timeW = measure(timer, 10.5, 600, false) + 24;
-      const timeX = w - 14 - timeW;
-      rrFill(timeX, statusY, timeW, 24, 12, rgba(t.card, 0.88));
-      rrStroke(timeX, statusY, timeW, 24, 12, rgba(t.ink, 0.1), 1);
-      text(timer, timeX + timeW / 2, statusY + 12.5, 10.5, t.ink, 600, false, "center", "middle");
       if (run.combo >= 2 && run.comboTimer > 0 && run.phase !== 0) {
         const comboText = "x" + run.combo + " 连击";
-        const comboW = measure(comboText, 10.8, 600, false) + 34;
-        const comboX = w / 2 - comboW / 2;
-        rrFill(comboX, statusY - 1, comboW, 26, 13, rgba(t.dark, 0.84));
-        drawIcon("flame", comboX + 15, statusY + 12, 14, "#F1C76B", 1.8);
-        text(comboText, comboX + 25, statusY + 12.5, 10.8, t.onDark, 600, false, "left", "middle");
+        const comboW = measure(comboText, 10.8, 600, false) + 24;
+        const comboX = w - 14 - comboW;
+        const comboY = dockTop - 32;
+        ctx.fillStyle = rgba(t.dark, 0.88);
+        ctx.fillRect(comboX, comboY, comboW, 24);
+        text(comboText, comboX + 12, comboY + 12.5, 10.8, t.onDark, 600, false, "left", "middle");
         const remain = clamp(run.comboTimer / 7.5, 0, 1);
-        rrFill(comboX + 7, statusY + 22.5, (comboW - 14) * remain, 2, 1, "#E7B95E");
+        ctx.fillStyle = "#E7B95E";
+        ctx.fillRect(comboX, comboY + 21.5, comboW * remain, 2);
       }
     }
 
@@ -4517,19 +5645,20 @@
       const alpha = Math.min(1, run.hint.life / 0.35) * Math.min(1, (run.hint.max - run.hint.life) / 0.18 + 0.2);
       if (alpha <= 0.01) return;
       const t = theme();
-      const maxW = view.w - 34;
-      const label = fitText(run.hint.text, maxW - 28, 11, 500, false);
-      const width = measure(label, 11, 500, false) + 28;
+      const maxW = view.w - 44;
+      const label = fitText(run.hint.text, maxW - 24, 11, 500, false);
+      const width = measure(label, 11, 500, false) + 24;
       const x = (view.w - width) / 2;
-      const y = dockTop - 39;
+      const y = stage.y + 8;
+      const warn = run.hint.tone === "warn";
       ctx.save();
       ctx.globalAlpha = alpha;
-      ctx.shadowColor = "rgba(37,26,20,0.2)";
-      ctx.shadowBlur = 12;
-      ctx.shadowOffsetY = 4;
-      rrFill(x, y, width, 29, 14.5, run.hint.tone === "warn" ? rgba("#7A3D37", 0.92) : rgba(t.dark, 0.88));
-      ctx.shadowColor = "transparent";
-      text(label, view.w / 2, y + 15, 11, t.onDark, 500, false, "center", "middle");
+      ctx.fillStyle = warn ? rgba(t.dark, 0.94) : rgba(t.paper, 0.95);
+      ctx.fillRect(x, y, width, 28);
+      ctx.strokeStyle = warn ? rgba(t.onDark, 0.35) : rgba(t.ink, 0.72);
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + 0.5, y + 0.5, width - 1, 27);
+      text(label, view.w / 2, y + 14.5, 11, warn ? t.onDark : t.ink, 500, false, "center", "middle");
       ctx.restore();
     }
 
@@ -4541,15 +5670,19 @@
       const t = theme();
       const w = view.w;
       const h = view.h;
-      const u = view.u;
       const scene = C.SCENES[run.caseDef.scene] || C.SCENES.nose;
       const stage = stageRect();
-      const dockH = 154 + view.safeBottom;
+      const dockH = DOCK_H + view.safeBottom;
       const dockTop = h - dockH;
 
-      drawSceneImage(run.caseDef.scene, 0, 0, w, h, 0, scene.focus[0], scene.focus[1]);
-      ctx.fillStyle = "rgba(255,244,232,0.045)";
-      ctx.fillRect(0, 0, w, h);
+      ctx.save();
+      if (run.shake > 0.01) {
+        const shake = run.shake * 2.8;
+        ctx.translate(Math.sin(time * 74) * shake, Math.cos(time * 61) * shake * 0.65);
+      }
+
+      drawSceneImage(run.caseDef.scene, -6, -6, w + 12, h + 12, 0, scene.focus[0], scene.focus[1], 1.12);
+      drawPoreTexture(run.caseDef.scene, 0.78, 0.94);
 
       if (run.redness > 0.012) {
         const red = ctx.createRadialGradient(w * 0.5, stage.y + stage.h * 0.45, 20, w * 0.5, stage.y + stage.h * 0.45, w * 0.68);
@@ -4565,22 +5698,19 @@
         if (spot.state === "active" && !(run.mask && spot.masked)) drawActiveSpot(spot);
       });
       drawMaskOverlay();
+      drawPeelFlash();
       drawCareGlow();
+      drawWipeTrails();
       drawParticles();
       drawToolCursor();
       drawFloaters();
+      ctx.restore();
 
-      const topShade = ctx.createLinearGradient(0, 0, 0, stage.y + 22);
-      topShade.addColorStop(0, "rgba(37,28,23,0.34)");
-      topShade.addColorStop(0.72, "rgba(37,28,23,0.14)");
-      topShade.addColorStop(1, "rgba(37,28,23,0)");
-      ctx.fillStyle = topShade;
-      ctx.fillRect(0, 0, w, stage.y + 22);
-      const bottomShade = ctx.createLinearGradient(0, dockTop - 100, 0, dockTop + 8);
-      bottomShade.addColorStop(0, "rgba(33,25,21,0)");
-      bottomShade.addColorStop(1, "rgba(33,25,21,0.38)");
-      ctx.fillStyle = bottomShade;
-      ctx.fillRect(0, dockTop - 100, w, 108);
+      const bottomFade = ctx.createLinearGradient(0, dockTop - 36, 0, dockTop);
+      bottomFade.addColorStop(0, rgba(t.paper, 0));
+      bottomFade.addColorStop(1, rgba(t.paper, 0.55));
+      ctx.fillStyle = bottomFade;
+      ctx.fillRect(0, dockTop - 36, w, 36);
 
       drawPlayHud(stage, dockTop);
       drawHintBubble(stage, dockTop);
@@ -4589,7 +5719,11 @@
 
     function drawDockButton(x, y, width, height, label, enabled, id, onClick, darkText) {
       const t = theme();
-      rrFill(x, y, width, height, height / 2, enabled ? t.dark : rgba(t.ink, 0.075));
+      ctx.fillStyle = enabled ? t.dark : rgba(t.card, 0.7);
+      ctx.fillRect(x, y, width, height);
+      ctx.strokeStyle = enabled ? t.dark : rgba(t.ink, 0.3);
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + 0.5, y + 0.5, width - 1, height - 1);
       text(label, x + width / 2, y + height / 2 + 0.5, 13, enabled ? t.onDark : darkText || t.muted, 600, false, "center", "middle");
       addHit(x, y, width, height, id, label, onClick);
     }
@@ -4597,90 +5731,107 @@
     function drawPlayDock(stage, dockTop, dockH) {
       const t = theme();
       const w = view.w;
-      const u = view.u;
-      ctx.save();
-      ctx.shadowColor = "rgba(35,25,20,0.22)";
-      ctx.shadowBlur = 18;
-      ctx.shadowOffsetY = -4;
-      rrFill(-5, dockTop, w + 10, dockH + 40, 26, rgba(t.card, 0.975));
-      ctx.restore();
-      ctx.strokeStyle = rgba(t.ink, 0.13);
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(0, dockTop + 0.5);
-      ctx.lineTo(w, dockTop + 0.5);
-      ctx.stroke();
-      rrFill(w / 2 - 18, dockTop + 8, 36, 4, 2, rgba(t.ink, 0.18));
+      ctx.fillStyle = t.paper;
+      ctx.fillRect(0, dockTop, w, dockH);
+      ctx.fillStyle = rgba(t.ink, 0.6);
+      ctx.fillRect(0, dockTop, w, 1);
+
+      const pad = 14;
+      const innerW = w - pad * 2;
+      const top = dockTop;
 
       if (run.phase === 0) {
         const total = run.spots.length;
         const warmed = warmedCount();
-        const ratio = warmed / total;
+        const ratio = total ? warmed / total : 0;
         const ready = ratio >= 0.62;
-        text("热敷软化", 18, dockTop + 29, 16.5, t.ink, 600, true);
-        text(warmed + " / " + total + " 已软化", w - 18, dockTop + 28, 11, ready ? t.accent : t.muted, 600, false, "right");
-        rrFill(18, dockTop + 38, w - 36, 6, 3, rgba(t.ink, 0.1));
-        rrFill(18, dockTop + 38, (w - 36) * ratio, 6, 3, ready ? t.accent : t.accent2);
-        const markerX = 18 + (w - 36) * 0.62;
-        ctx.fillStyle = rgba(t.card, 0.95);
-        ctx.fillRect(markerX - 1, dockTop + 36, 2, 10);
-        text("用热毛巾来回轻拂，至少软化六成角栓", 18, dockTop + 59, 10.3, t.muted);
-        drawDockButton(18, dockTop + 73, w - 36, 46, ready ? "开始净肤  →" : "再热敷一会儿 · 已软化 " + Math.round(ratio * 100) + "%", ready, "phase-warm-next", advanceWarm);
+        text("热敷软化", pad, top + 30, 16.5, t.ink, 600, true);
+        text("已软化 " + warmed + " / " + total, w - pad, top + 29, 11, ready ? t.accent : t.muted, 600, false, "right");
+        ctx.fillStyle = rgba(t.ink, 0.12);
+        ctx.fillRect(pad, top + 43, innerW, 5);
+        ctx.fillStyle = ready ? t.accent : t.ink;
+        ctx.fillRect(pad, top + 43, innerW * clamp(ratio, 0, 1), 5);
+        ctx.fillStyle = t.paper;
+        ctx.fillRect(pad + innerW * 0.62 - 2, top + 39, 4, 13);
+        ctx.strokeStyle = t.ink;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(pad + innerW * 0.62 - 1.5, top + 39.5, 3, 12);
+        text("用热毛巾在皮肤上来回拖动，至少软化六成", pad, top + 68, 10.5, t.muted);
+        drawDockButton(pad, top + 86, innerW, 50, ready ? "进入净肤  →" : "继续热敷 · " + Math.round(ratio * 100) + "%", ready, "phase-warm-next", advanceWarm);
         return;
       }
 
       if (run.phase === 1 && run.cleanDone) {
-        ctx.fillStyle = t.accentSoft;
-        ctx.beginPath();
-        ctx.arc(44, dockTop + 46, 23, 0, Math.PI * 2);
-        ctx.fill();
-        drawIcon("check", 44, dockTop + 46, 25, t.accent, 2.2);
-        text("净肤完成", 77, dockTop + 42, 18, t.ink, 600, true);
-        text("每个小毛孔都在轻轻呼吸", 77, dockTop + 61, 10.5, t.muted);
-        drawDockButton(18, dockTop + 86, w - 36, 46, "进入修护 · 镇静锁水  →", true, "phase-to-care", advanceToCare);
+        text("净肤完成", pad, top + 34, 18, t.ink, 600, true);
+        text(run.clearCount + " / " + run.spots.length + " 已清理", w - pad, top + 33, 11, t.accent, 600, false, "right");
+        ctx.fillStyle = rgba(t.ink, 0.16);
+        ctx.fillRect(pad, top + 46, innerW, 1);
+        text("所有角栓都清掉了。下一步：冷敷镇定 → 爽肤 → 修护。", pad, top + 70, 11, t.muted);
+        drawDockButton(pad, top + 94, innerW, 50, "进入修护  →", true, "phase-to-care", advanceToCare);
         return;
       }
 
       if (run.phase === 1) {
         const total = run.spots.length;
-        text("净肤清理", 18, dockTop + 27, 15.5, t.ink, 600, true);
-        text(run.clearCount + " / " + total, w - 18, dockTop + 27, 11.2, t.accent, 600, false, "right");
-        rrFill(18, dockTop + 34, w - 36, 3, 1.5, rgba(t.ink, 0.09));
-        rrFill(18, dockTop + 34, (w - 36) * (run.clearCount / total), 3, 1.5, t.accent);
-        let guide = "按住黑头；白头先用微针开口";
-        if (run.tool === "needle") guide = "轻点白头，给挤压器留一个小口";
-        else if (run.tool === "tweezers") guide = "按住角栓后向上轻提 · 米粒粒专用";
-        else if (run.tool === "mask") guide = run.maskCooldown > 0 && !run.mask ? "导出膜冷却中 · 还需 " + Math.ceil(run.maskCooldown) + " 秒" : run.mask ? "在膜上来回揉开，等它带走角栓" : "点击成片黑头贴膜，再在膜上来回揉开";
-        text(fitText(guide, w - 36, 10.2, 400, false), 18, dockTop + 51, 10.2, t.muted);
+        text("净肤清理", pad, top + 24, 15.5, t.ink, 600, true);
+        text(run.clearCount + " / " + total, w - pad, top + 23, 11.5, t.accent, 600, false, "right");
+        let guide = "按住黑头，圆环走满再松手";
+        if (run.tool === "needle") guide = "轻点白头或红肿痘，开一个小口";
+        else if (run.tool === "tweezers") guide = "按住米粒粒或杂毛，向上拔出";
+        else if (run.tool === "mask") {
+          guide =
+            run.maskCooldown > 0 && !run.mask
+              ? "导出膜冷却中 · 还需 " + Math.ceil(run.maskCooldown) + " 秒"
+              : run.mask
+                ? "在膜上来回揉开，等它带走角栓"
+                : "点成片黑头贴膜，再在膜上来回揉开";
+        } else if (run.tool === "suction") {
+          guide = "按住黑头、深层、星屑或油脂粒，慢吸出来";
+        } else if (run.tool === "wipe") {
+          guide = "擦过油脂粒，湿巾也能带走表面油光";
+        }
+        text(fitText(guide, innerW, 10, 400, false), pad, top + 40, 10, t.muted);
 
         const tools = [
           { id: "extractor", sub: "按住加力" },
           { id: "needle", sub: "先开小口" },
-          { id: "tweezers", sub: "向上轻提" },
+          { id: "tweezers", sub: "向上拔" },
           {
             id: "mask",
             sub: run.mask ? "揉开薄膜" : run.maskCooldown > 0 ? Math.ceil(run.maskCooldown) + "s 冷却" : "成片导出"
-          }
+          },
+          { id: "suction", sub: "慢慢吸出" },
+          { id: "wipe", sub: "擦掉油脂" }
         ];
-        const gap = 8;
-        const tileW = (w - 24 - gap * 3) / 4;
-        const tileY = dockTop + 59;
-        const tileH = 82;
+        const gap = 5;
+        const cols = 3;
+        const tileW = (innerW - gap * (cols - 1)) / cols;
+        const tileH = 56;
+        const gridY = top + 48;
         tools.forEach(function (tool, index) {
           const config = C.TOOL_INFO[tool.id];
-          const x = 12 + index * (tileW + gap);
+          const col = index % cols;
+          const row = Math.floor(index / cols);
+          const x = pad + col * (tileW + gap);
+          const y = gridY + row * (tileH + gap);
           const active = run.tool === tool.id;
           const disabled = tool.id === "mask" && run.maskCooldown > 0 && !run.mask;
           ctx.save();
-          if (disabled && !active) ctx.globalAlpha = 0.54;
-          rrFill(x, tileY, tileW, tileH, 19, active ? t.dark : t.paper);
-          if (!active) rrStroke(x, tileY, tileW, tileH, 19, rgba(t.ink, 0.12), 1);
-          const cx = x + tileW / 2;
-          drawIcon(config.icon, cx, tileY + 26, 29, active ? t.onDark : disabled ? t.muted : t.accent, 1.55);
-          text(config.name, cx, tileY + 52, 11, active ? t.onDark : t.ink, active ? 600 : 500, false, "center", "middle");
-          text(tool.sub, cx, tileY + 67, 8.7, active ? rgba(t.onDark, 0.64) : disabled ? t.faint : t.muted, 400, false, "center", "middle");
+          if (disabled && !active) ctx.globalAlpha = 0.46;
+          ctx.fillStyle = active ? t.dark : rgba(t.card, 0.72);
+          ctx.fillRect(x, y, tileW, tileH);
+          ctx.strokeStyle = active ? t.dark : rgba(t.ink, disabled ? 0.16 : 0.3);
+          ctx.lineWidth = 1;
+          ctx.strokeRect(x + 0.5, y + 0.5, tileW - 1, tileH - 1);
+          if (active) {
+            ctx.fillStyle = t.accent;
+            ctx.fillRect(x, y + tileH - 3, tileW, 3);
+          }
+          drawIcon(config.icon, x + tileW - 21, y + tileH / 2 - 1, 22, active ? t.onDark : disabled ? t.faint : t.ink, 1.5);
+          text(config.name, x + 10, y + 22, 12.2, active ? t.onDark : disabled ? t.faint : t.ink, active ? 600 : 500, false, "left", "middle");
+          text(tool.sub, x + 10, y + 38.5, 8.6, active ? rgba(t.onDark, 0.62) : disabled ? t.faint : t.muted, 400, false, "left", "middle");
           ctx.restore();
-          addHit(x, tileY, tileW, tileH, "tool-" + tool.id, config.name, function () {
+          addHit(x, y, tileW, tileH, "tool-" + tool.id, config.name, function () {
             switchTool(tool.id);
           });
         });
@@ -4688,32 +5839,66 @@
       }
 
       if (run.phase === 2) {
+        const names = ["冷敷", "爽肤", "修护"];
+        const stepGap = 4;
+        const stepW = (innerW - stepGap * 2) / 3;
+        const stepY = top + 10;
+        const stepH = 34;
+        names.forEach(function (label, index) {
+          const x = pad + index * (stepW + stepGap);
+          const current = index === run.careStep;
+          const done = index < run.careStep;
+          ctx.fillStyle = current ? t.dark : done ? rgba(t.card, 0.85) : rgba(t.card, 0.35);
+          ctx.fillRect(x, stepY, stepW, stepH);
+          ctx.strokeStyle = current ? t.dark : rgba(t.ink, done ? 0.4 : 0.18);
+          ctx.lineWidth = 1;
+          ctx.strokeRect(x + 0.5, stepY + 0.5, stepW - 1, stepH - 1);
+          const fg = current ? t.onDark : done ? t.ink : t.muted;
+          text((index + 1) + " " + label, x + 10, stepY + stepH / 2 + 0.5, 11.5, fg, current || done ? 600 : 500, false, "left", "middle");
+          if (done) drawIcon("check", x + stepW - 16, stepY + stepH / 2, 13, t.accent, 2);
+          else if (current) {
+            text(Math.round(careCoverage(index) * 100) + "%", x + stepW - 9, stepY + stepH / 2 + 0.5, 10, t.onDark, 600, false, "right", "middle");
+          }
+        });
+        addHit(pad, stepY, innerW, stepH, "care-hud-steps", "修护步骤", function () {});
+
         const coverage = careCoverage(run.careStep);
         const target = careTarget();
         const ready = coverage >= target;
-        const first = run.careStep === 0;
-        text(spaced(first ? "STEP 1" : "STEP 2") + "  ·  " + (first ? "爽肤安抚" : "修护锁水"), 18, dockTop + 30, 9.5, t.accent, 600);
-        text(Math.round(coverage * 100) + "%", w - 18, dockTop + 32, 15, t.accent, 600, true, "right");
-        text(first ? "让爽肤棉擦过每一寸" : "把修护乳轻轻推开", 18, dockTop + 56, 17.5, t.ink, 600, true);
-        rrFill(18, dockTop + 66, w - 36, 6, 3, rgba(t.ink, 0.1));
-        rrFill(18, dockTop + 66, (w - 36) * coverage, 6, 3, first ? t.olive : t.accent);
-        const markerX = 18 + (w - 36) * target;
-        ctx.fillStyle = rgba(t.card, 0.95);
-        ctx.fillRect(markerX - 1, dockTop + 64, 2, 10);
-        text(first ? "轻轻来回擦，泛红会慢慢退下去" : "画圈推开，把水润光泽留在皮肤上", 18, dockTop + 86, 10.2, t.muted);
+        const titles = ["01 冷敷镇定", "02 爽肤安抚", "03 修护锁水"];
+        const guides = [
+          "用冷敷棉扫过整片皮肤，先把泛红压下去",
+          "换成爽肤棉，来回擦匀",
+          "把修护乳轻轻推开，封住水润"
+        ];
+        const readyLabels = ["下一步：爽肤  →", "下一步：修护  →", "完成护理  →"];
+        const busyLabels = ["继续冷敷", "继续擦匀", "继续推开"];
+        text(titles[run.careStep], pad, top + 68, 16, t.ink, 600, true);
+        text(Math.round(coverage * 100) + "%", w - pad, top + 68, 14, t.accent, 600, true, "right");
+        ctx.fillStyle = rgba(t.ink, 0.12);
+        ctx.fillRect(pad, top + 78, innerW, 5);
+        ctx.fillStyle = run.careStep === 0 ? "#5E9DB0" : run.careStep === 1 ? t.olive : t.accent;
+        ctx.fillRect(pad, top + 78, innerW * clamp(coverage, 0, 1), 5);
+        ctx.fillStyle = t.paper;
+        ctx.fillRect(pad + innerW * target - 2, top + 74, 4, 13);
+        ctx.strokeStyle = t.ink;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(pad + innerW * target - 1.5, top + 74.5, 3, 12);
+        text(fitText(guides[run.careStep], innerW, 10, 400, false), pad, top + 102, 10, t.muted);
         const label = ready
-          ? first ? "涂上修护乳  →" : "完成护理  ✦"
-          : "继续" + (first ? "轻擦" : "推开") + " · 还差 " + Math.max(1, Math.ceil((target - coverage) * 100)) + "%";
-        drawDockButton(18, dockTop + 98, w - 36, 43, label, ready, "care-next", advanceCare);
+          ? readyLabels[run.careStep]
+          : busyLabels[run.careStep] + " · 还差 " + Math.max(1, Math.ceil((target - coverage) * 100)) + "%";
+        drawDockButton(pad, top + 116, innerW, 50, label, ready, "care-next", advanceCare);
       }
     }
 
     function drawModalClose(x, y, onClick) {
       const t = theme();
-      ctx.fillStyle = rgba(t.ink, 0.055);
-      ctx.beginPath();
-      ctx.arc(x, y, 17, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.fillStyle = rgba(t.paper, 0.94);
+      ctx.fillRect(x - 17, y - 17, 34, 34);
+      ctx.strokeStyle = rgba(t.ink, 0.45);
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x - 16.5, y - 16.5, 33, 33);
       drawIcon("close", x, y, 15, t.ink, 1.8);
       addHit(x - 20, y - 20, 40, 40, "modal-close", "关闭", onClick);
     }
@@ -4727,73 +5912,298 @@
     function drawModalCard(x, y, w, h, radius) {
       const t = theme();
       ctx.save();
-      ctx.shadowColor = "rgba(24,17,14,0.3)";
-      ctx.shadowBlur = 32;
-      ctx.shadowOffsetY = 14;
-      rrFill(x, y, w, h, radius == null ? 28 : radius, t.card);
+      ctx.shadowColor = "rgba(18,13,10,0.34)";
+      ctx.shadowBlur = 26;
+      ctx.shadowOffsetY = 10;
+      rrFill(x, y, w, h, radius == null ? 2 : radius, t.paper);
       ctx.restore();
-      rrStroke(x, y, w, h, radius == null ? 28 : radius, rgba(t.ink, 0.12), 1);
+      rrStroke(x, y, w, h, radius == null ? 2 : radius, rgba(t.ink, 0.78), 1);
+    }
+
+    function drawTutorialDemo(x, y, width, height, step) {
+      const t = theme();
+      const u = view.u;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x, y, width, height);
+      ctx.clip();
+      drawSceneImage("nose", x, y, width, height, 0, 0.5, 0.48, 1.35);
+      ctx.fillStyle = "rgba(30,19,13,0.16)";
+      ctx.fillRect(x, y, width, height);
+
+      if (step === 0) {
+        const cx = x + width * 0.5;
+        const sweep = Math.sin(time * 1.7);
+        const mx = cx + sweep * width * 0.28;
+        const my = y + height * 0.5 + Math.cos(time * 3.4) * height * 0.05;
+        ctx.strokeStyle = "rgba(255,250,240,0.8)";
+        ctx.lineWidth = 1.4 * u;
+        ctx.setLineDash([4 * u, 6 * u]);
+        ctx.beginPath();
+        ctx.moveTo(cx - width * 0.34, y + height * 0.5);
+        ctx.lineTo(cx + width * 0.34, y + height * 0.5);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        [
+          { dx: -0.2, dy: -0.12 },
+          { dx: 0.17, dy: 0.14 },
+          { dx: -0.02, dy: 0.2 },
+          { dx: 0.26, dy: -0.18 },
+          { dx: -0.3, dy: 0.1 }
+        ].forEach(function (p) {
+          const px = cx + p.dx * width;
+          const py = y + height * 0.5 + p.dy * height;
+          const soft = clamp(1 - Math.hypot(px - mx, py - my) / (width * 0.22), 0, 1);
+          ctx.fillStyle = soft > 0.3 ? "rgba(255,238,204,0.95)" : "rgba(111,72,47,0.82)";
+          ctx.beginPath();
+          ctx.arc(px, py, (3.4 + soft * 2.2) * u, 0, Math.PI * 2);
+          ctx.fill();
+          if (soft > 0.3) {
+            ctx.strokeStyle = "rgba(255,246,222," + (soft * 0.8).toFixed(3) + ")";
+            ctx.lineWidth = 1.4 * u;
+            ctx.beginPath();
+            ctx.arc(px, py, (9 + soft * 6) * u, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+        });
+        ctx.save();
+        ctx.translate(mx, my);
+        ctx.rotate(-0.1 + Math.sin(time * 3) * 0.04);
+        ctx.shadowColor = "rgba(30,18,12,0.36)";
+        ctx.shadowBlur = 12 * u;
+        ctx.shadowOffsetY = 5 * u;
+        const cloth = ctx.createLinearGradient(-42 * u, -26 * u, 42 * u, 26 * u);
+        cloth.addColorStop(0, "rgba(255,253,246,0.97)");
+        cloth.addColorStop(1, "rgba(226,205,180,0.94)");
+        ctx.fillStyle = cloth;
+        rrPath(ctx, -42 * u, -25 * u, 84 * u, 50 * u, 4 * u);
+        ctx.fill();
+        ctx.shadowColor = "transparent";
+        ctx.strokeStyle = "rgba(164,128,96,0.42)";
+        ctx.lineWidth = 1 * u;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(-40 * u, -7 * u);
+        ctx.lineTo(40 * u, -7 * u);
+        ctx.stroke();
+        drawSteamCurl(mx + 5 * u, my - 34 * u, u, 0.6);
+        ctx.restore();
+      } else if (step === 1) {
+        const pairs = [
+          { spot: "黑头", tool: "extractor", tint: "#8A5A36" },
+          { spot: "白头 / 红痘", tool: "needle", tint: "#E7D2B6" },
+          { spot: "米粒 / 杂毛", tool: "tweezers", tint: "#4A3A2F" },
+          { spot: "油脂粒", tool: "wipe", tint: "#DFB651" }
+        ];
+        const gap = 6;
+        const tileW = (width - 20 - gap * 3) / 4;
+        const tileH = height - 20;
+        pairs.forEach(function (pair, index) {
+          const tx = x + 10 + index * (tileW + gap);
+          const ty = y + 10;
+          const active = Math.floor((time * 0.8) % 4) === index;
+          ctx.fillStyle = active ? "rgba(23,21,19,0.9)" : "rgba(247,243,235,0.93)";
+          ctx.fillRect(tx, ty, tileW, tileH);
+          ctx.strokeStyle = active ? "rgba(255,250,240,0.4)" : "rgba(28,25,22,0.55)";
+          ctx.lineWidth = 1;
+          ctx.strokeRect(tx + 0.5, ty + 0.5, tileW - 1, tileH - 1);
+          const cx = tx + tileW / 2;
+          const cy = ty + tileH * 0.42;
+          ctx.fillStyle = pair.tint;
+          ctx.beginPath();
+          ctx.arc(cx, cy, 9 * u, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = active ? "rgba(255,250,240,0.6)" : "rgba(28,25,22,0.28)";
+          ctx.lineWidth = 1.2 * u;
+          const pulse = (time * 1.1) % 1;
+          ctx.beginPath();
+          ctx.arc(cx, cy, (10 + pulse * 12) * u, 0, Math.PI * 2);
+          ctx.stroke();
+          drawIcon(C.TOOL_INFO[pair.tool].icon, cx, cy + 2 * u, 20 * u, active ? "#F7F2E8" : "#1C1916", 1.5);
+          text(pair.spot, cx, ty + tileH - 34, 9.4, active ? t.onDark : t.ink, 600, false, "center", "middle");
+          text(C.TOOL_INFO[pair.tool].name, cx, ty + tileH - 18, 8.8, active ? rgba(t.onDark, 0.7) : t.muted, 400, false, "center", "middle");
+        });
+      } else {
+        const stages = [
+          { label: "01 冷敷", tool: "cold", color: "#CDEAF3", fill: 0.62 },
+          { label: "02 爽肤", tool: "toner", color: "#D9EFE9", fill: 0.48 },
+          { label: "03 修护", tool: "cream", color: "#F4DEC8", fill: 0.34 }
+        ];
+        const gap = 6;
+        const tileW = (width - 20 - gap * 2) / 3;
+        const tileH = height - 20;
+        stages.forEach(function (stage, index) {
+          const tx = x + 10 + index * (tileW + gap);
+          const ty = y + 10;
+          const loop = (time * 0.34 + index * 0.33) % 1;
+          const active = Math.floor(((time * 0.34) % 1) * 3) === index;
+          ctx.fillStyle = "rgba(247,243,235,0.92)";
+          ctx.fillRect(tx, ty, tileW, tileH);
+          ctx.strokeStyle = active ? t.ink : "rgba(28,25,22,0.35)";
+          ctx.lineWidth = active ? 2 : 1;
+          ctx.strokeRect(tx + 0.5, ty + 0.5, tileW - 1, tileH - 1);
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(tx + 1, ty + 1, tileW - 2, tileH * 0.72);
+          ctx.clip();
+          drawSceneImage("nose", tx, ty, tileW, tileH, 0, 0.5, 0.5, 1.5);
+          ctx.fillStyle = rgba(stage.color, 0.45);
+          ctx.fillRect(tx, ty, tileW, tileH * loop);
+          const padY = ty + tileH * (0.12 + loop * 0.42);
+          const padX = tx + tileW * (0.5 + Math.sin(time * 2.2 + index) * 0.2);
+          drawIcon(stage.tool, padX, padY, 26 * u, "#FFFFFF", 1.7);
+          ctx.restore();
+          ctx.fillStyle = rgba(stage.color, 0.9);
+          ctx.fillRect(tx + 1, ty + tileH * 0.74, tileW - 2, tileH * 0.26 - 1);
+          text(stage.label, tx + tileW / 2, ty + tileH - 15, 10, t.ink, 600, false, "center", "middle");
+        });
+      }
+      ctx.restore();
     }
 
     function drawTutorialModal() {
       const t = theme();
       const w = view.w;
-      const cardW = w - 32;
-      const cardH = Math.min(490, view.h - 50);
-      const x = 16;
-      const y = (view.h - cardH) / 2;
+      const step = clamp(ui.tutorialStep || 0, 0, 2);
+      const sheetH = Math.min(view.h - view.safeTop - 20, view.compact ? 500 : 560);
+      const y = view.h - sheetH;
+      const pad = 20;
+      const innerW = w - pad * 2;
+
       drawModalScrim();
-      drawModalCard(x, y, cardW, cardH);
-      text(spaced("FIRST CARE"), x + 24, y + 31, 8, t.accent, 600);
-      text("先学 3 个小动作", x + 24, y + 65, 25, t.ink, 600, true);
-      text("跟着手感走，不用着急。", x + 24, y + 87, 11.5, t.muted);
-      const steps = [
-        { icon: "towel", no: "01", title: "热敷软化", desc: "用热毛巾在皮肤上来回拖动，把角栓蒸软。" },
-        { icon: "extractor", no: "02", title: "净肤清理", desc: "对准黑头按住挤压器，等圆环走满再松开。" },
-        { icon: "toner", no: "03", title: "水润修护", desc: "用爽肤棉和修护乳轻扫，把泛红慢慢抚平。" }
+      ctx.fillStyle = t.paper;
+      ctx.fillRect(0, y, w, sheetH);
+      ctx.fillStyle = rgba(t.ink, 0.75);
+      ctx.fillRect(0, y, w, 1);
+
+      text("怎么玩", pad, y + 38, 25, t.ink, 600, true);
+      text((step + 1) + " / 3", w - pad, y + 38, 11.5, t.muted, 600, false, "right");
+      const skipW = measure("跳过", 11.5, 500, false);
+      text("跳过", w - pad - 34 - skipW, y + 38, 11.5, t.muted, 500, false, "right");
+      addHit(w - pad - 40 - skipW, y + 18, skipW + 16, 36, "tutorial-skip", "跳过引导", closeTutorial);
+
+      const demoH = view.compact ? 154 : 176;
+      const demoY = y + 56;
+      ctx.strokeStyle = rgba(t.ink, 0.55);
+      ctx.lineWidth = 1;
+      ctx.strokeRect(pad + 0.5, demoY + 0.5, innerW - 1, demoH - 1);
+      drawTutorialDemo(pad, demoY, innerW, demoH, step);
+
+      const bodyY = demoY + demoH + 30;
+      if (step === 0) {
+        text("先热敷，再动手", pad, bodyY, 21, t.ink, 600, true);
+        paragraph(
+          "按住热毛巾在皮肤上来回拖动。角栓变软后，后面才顺手；至少软化六成，才能进入净肤。",
+          pad,
+          bodyY + 18,
+          innerW,
+          11.5,
+          18.5,
+          t.muted,
+          400,
+          false,
+          3
+        );
+      } else if (step === 1) {
+        text("不同角栓，用不同工具", pad, bodyY, 21, t.ink, 600, true);
+        const rows = [
+          ["黑头 / 深层 / 星屑", "挤压器按住；或吸管慢吸；成片黑头可贴导出膜"],
+          ["白头 / 红肿痘", "先用微针开口，再换挤压器按住"],
+          ["米粒粒 / 杂毛", "镊子按住后向上拔，不要硬挤"],
+          ["油脂粒", "湿巾擦掉，或换成吸管慢慢吸"]
+        ];
+        rows.forEach(function (row, index) {
+          const ry = bodyY + 26 + index * (view.compact ? 27 : 30);
+          ctx.fillStyle = index === 0 ? "#8A5A36" : index === 1 ? "#C74B3E" : index === 2 ? "#4A3A2F" : "#D2A03C";
+          ctx.fillRect(pad, ry - 8, 8, 8);
+          text(row[0], pad + 16, ry, 11.2, t.ink, 600);
+          text(fitText(row[1], innerW - 16, 10, 400, false), pad + 16, ry + 15, 10, t.muted);
+        });
+      } else {
+        text("最后做三步修护", pad, bodyY, 21, t.ink, 600, true);
+        const rows = [
+          ["01 冷敷棉", "扫过整片皮肤，先把泛红压下去"],
+          ["02 爽肤棉", "换一块新的，来回擦匀"],
+          ["03 修护乳", "画圈推开，完成护理"]
+        ];
+        rows.forEach(function (row, index) {
+          const ry = bodyY + 30 + index * 34;
+          text(row[0], pad, ry, 13, t.ink, 600, true);
+          text(fitText(row[1], innerW - 86, 10.5, 400, false), pad + 86, ry, 10.5, t.muted);
+          if (index < rows.length - 1) {
+            ctx.fillStyle = rgba(t.ink, 0.14);
+            ctx.fillRect(pad, ry + 12, innerW, 1);
+          }
+        });
+      }
+
+      const barY = y + sheetH - (view.safeBottom + 68);
+      const tips = [
+        "热敷越均匀，后面越好按；手抖也没关系。",
+        "工具选错不扣分，随时可以换。",
+        "每一步扫满到目标，才能进入下一步。"
       ];
-      const rowH = 78;
-      steps.forEach(function (step, index) {
-        const ry = y + 109 + index * rowH;
-        ctx.fillStyle = t.paper;
-        ctx.beginPath();
-        ctx.arc(x + 48, ry + 31, 26, 0, Math.PI * 2);
-        ctx.fill();
-        drawIcon(step.icon, x + 48, ry + 31, 29, t.accent, 1.55);
-        text(step.no, x + 88, ry + 13, 8.5, t.accent, 600);
-        text(step.title, x + 112, ry + 15, 16, t.ink, 600, true);
-        text(step.desc, x + 88, ry + 37, 10.8, t.muted);
-        if (index < steps.length - 1) {
-          ctx.strokeStyle = t.line;
-          ctx.beginPath();
-          ctx.moveTo(x + 88, ry + 68);
-          ctx.lineTo(x + cardW - 24, ry + 68);
-          ctx.stroke();
+      const tipLabel = "小贴士";
+      const tipY = barY - 26;
+      text(tipLabel, pad, tipY, 10, t.accent, 600);
+      const tipX = pad + measure(tipLabel, 10, 600, false) + 9;
+      text(fitText(tips[step], w - pad - tipX, 10, 400, false), tipX, tipY, 10, t.muted);
+      const barsW = 36;
+      for (let i = 0; i < 3; i += 1) {
+        ctx.fillStyle = i === step ? t.ink : i < step ? rgba(t.ink, 0.55) : rgba(t.ink, 0.16);
+        ctx.fillRect(pad + i * (barsW + 4), barY, barsW, 3);
+      }
+      const btnY = barY + 14;
+      const btnH = 46;
+      if (step === 0) {
+        drawDockButton(pad, btnY, innerW, btnH, "下一步", true, "tutorial-next", function () {
+          ui.tutorialStep = 1;
+          sound("tap");
+          stateDirty = true;
+        });
+      } else {
+        const backW = 86;
+        ctx.fillStyle = rgba(t.paper, 0.95);
+        ctx.fillRect(pad, btnY, backW, btnH);
+        ctx.strokeStyle = rgba(t.ink, 0.5);
+        ctx.lineWidth = 1;
+        ctx.strokeRect(pad + 0.5, btnY + 0.5, backW - 1, btnH - 1);
+        text("上一步", pad + backW / 2, btnY + btnH / 2 + 0.5, 12.5, t.ink, 500, false, "center", "middle");
+        addHit(pad, btnY, backW, btnH, "tutorial-prev", "上一步", function () {
+          ui.tutorialStep = Math.max(0, step - 1);
+          sound("back");
+          stateDirty = true;
+        });
+        const nextX = pad + backW + 8;
+        if (step === 1) {
+          drawDockButton(nextX, btnY, w - pad - nextX, btnH, "下一步", true, "tutorial-next", function () {
+            ui.tutorialStep = 2;
+            sound("tap");
+            stateDirty = true;
+          });
+        } else {
+          drawDockButton(nextX, btnY, w - pad - nextX, btnH, "开始护理", true, "tutorial-close", closeTutorial);
         }
-      });
-      const tipY = y + 109 + 3 * rowH + 2;
-      rrFill(x + 20, tipY, cardW - 40, 38, 12, rgba(t.accentSoft, 0.56));
-      text("微针开口 · 镊子轻提 · 导出膜揉开 · 平时也能在右上角查看说明", x + cardW / 2, tipY + 19.5, 9.3, t.accent, 500, false, "center", "middle");
-      const btnY = y + cardH - 60;
-      drawDockButton(x + 20, btnY, cardW - 40, 44, "知道了，开始护理", true, "tutorial-close", function () {
-        closeModal();
-        if (run) showRunHint("用热毛巾在皮肤上来回拖动，让角栓慢慢变软", 3.2);
-      });
+      }
+    }
+
+    function closeTutorial() {
+      closeModal();
+      if (run) showRunHint("用热毛巾在皮肤上来回拖动，让角栓慢慢变软", 3.2);
     }
 
     function drawPauseModal() {
       const t = theme();
       const w = view.w;
-      const cardW = Math.min(376, w - 36);
-      const cardH = 410;
+      const cardW = Math.min(376, w - 32);
+      const cardH = 386;
       const x = (w - cardW) / 2;
       const y = Math.max(40, (view.h - cardH) / 2);
       drawModalScrim();
       drawModalCard(x, y, cardW, cardH);
-      drawModalClose(x + cardW - 28, y + 28, closeModal);
-      text(spaced("TAKE A BREATH"), x + 24, y + 32, 8, t.accent, 600);
-      text("先歇一会儿", x + 24, y + 67, 25, t.ink, 600, true);
-      text("护理进度不会保存，但你的手感会留下。", x + 24, y + 90, 11.2, t.muted);
+      drawModalClose(x + cardW - 30, y + 32, closeModal);
+      text("暂停", x + 24, y + 50, 25, t.ink, 600, true);
+      text("退出后本局进度不保存。", x + 24, y + 72, 11, t.muted);
       const stats = run ? [
         { label: "已用时间", value: formatClock(run.elapsed) },
         { label: "已清理", value: run.clearCount + " / " + run.spots.length },
@@ -4802,71 +6212,133 @@
       const colW = (cardW - 48) / 3;
       stats.forEach(function (stat, index) {
         const cx = x + 24 + colW * (index + 0.5);
-        text(stat.value, cx, y + 139, 18, t.ink, 600, true, "center");
-        text(stat.label, cx, y + 157, 9.5, t.muted, 400, false, "center");
+        text(stat.value, cx, y + 120, 18, t.ink, 600, true, "center", "middle");
+        text(stat.label, cx, y + 140, 9.5, t.muted, 400, false, "center", "middle");
+        if (index < stats.length - 1) {
+          ctx.fillStyle = rgba(t.ink, 0.14);
+          ctx.fillRect(x + 24 + colW * (index + 1), y + 102, 1, 44);
+        }
       });
-      ctx.strokeStyle = t.line;
-      ctx.beginPath();
-      ctx.moveTo(x + 24, y + 176);
-      ctx.lineTo(x + cardW - 24, y + 176);
-      ctx.stroke();
-      drawDockButton(x + 24, y + 194, cardW - 48, 46, "继续护理", true, "pause-continue", closeModal);
-      rrFill(x + 24, y + 252, cardW - 48, 42, 21, t.paper);
-      text("重新开始这一局", x + cardW / 2, y + 273.5, 12, t.ink, 600, false, "center", "middle");
-      addHit(x + 24, y + 252, cardW - 48, 42, "pause-restart", "重新开始这一局", function () {
+      ctx.fillStyle = rgba(t.ink, 0.16);
+      ctx.fillRect(x + 24, y + 166, cardW - 48, 1);
+      drawDockButton(x + 24, y + 182, cardW - 48, 48, "继续护理", true, "pause-continue", closeModal);
+      ctx.fillStyle = rgba(t.card, 0.8);
+      ctx.fillRect(x + 24, y + 240, cardW - 48, 42);
+      ctx.strokeStyle = rgba(t.ink, 0.35);
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + 24.5, y + 240.5, cardW - 49, 41);
+      text("重新开始这一局", x + cardW / 2, y + 261.5, 12, t.ink, 500, false, "center", "middle");
+      addHit(x + 24, y + 240, cardW - 48, 42, "pause-restart", "重新开始这一局", function () {
         const result = run;
         if (!result) return;
         if (result.mode === "case") startCase(result.caseDef.id);
         else if (result.mode === "daily") startDaily();
         else startZen(result.caseDef.scene);
       });
-      rrFill(x + 24, y + 302, cardW - 48, 42, 21, rgba(t.ink, 0.035));
-      rrStroke(x + 24, y + 302, cardW - 48, 42, 21, t.line, 1);
-      text("返回事务所", x + cardW / 2, y + 323.5, 12, t.muted, 600, false, "center", "middle");
-      addHit(x + 24, y + 302, cardW - 48, 42, "pause-exit", "返回事务所", function () {
+      ctx.fillStyle = rgba(t.ink, 0.03);
+      ctx.fillRect(x + 24, y + 292, cardW - 48, 42);
+      ctx.strokeStyle = rgba(t.ink, 0.18);
+      ctx.strokeRect(x + 24.5, y + 292.5, cardW - 49, 41);
+      text("退出，返回首页", x + cardW / 2, y + 313.5, 12, t.muted, 500, false, "center", "middle");
+      addHit(x + 24, y + 292, cardW - 48, 42, "pause-exit", "退出，返回首页", function () {
         if (!ui.modal) return;
         ui.modal.exitTo = ui.pauseReturnTo || "home";
         closeModal();
       });
-      text("今天的你，已经做得很好了。", x + cardW / 2, y + 376, 10.5, t.muted, 400, true, "center");
+      text("已完成的预约和图鉴不受影响", x + cardW / 2, y + 360, 10, t.faint, 400, false, "center");
     }
 
     function drawHelpModal() {
       const t = theme();
       const w = view.w;
-      const cardW = w - 32;
-      const cardH = Math.min(610, view.h - 46);
-      const x = 16;
+      const cardW = w - 24;
+      const cardH = Math.min(624, view.h - 32);
+      const x = 12;
       const y = (view.h - cardH) / 2;
+      const tab = ui.helpTab === "spots" ? "spots" : "tools";
+      const pad = 20;
+      const innerW = cardW - pad * 2;
+
       drawModalScrim(closeModal);
       drawModalCard(x, y, cardW, cardH);
-      drawModalClose(x + cardW - 28, y + 28, closeModal);
-      text("玩法说明", x + 24, y + 56, 25, t.ink, 600, true);
-      text("把复杂的手感，变成三个温柔步骤。", x + 24, y + 78, 11, t.muted);
-      const rows = [
-        { icon: "towel", title: "热敷", desc: "拖动热毛巾，软化六成角栓后进入净肤。" },
-        { icon: "extractor", title: "挤压器", desc: "黑头按住至圆环走满；深层角栓需要两次。" },
-        { icon: "needle", title: "微针", desc: "轻点白头开口，再换挤压器。" },
-        { icon: "tweezers", title: "镊子", desc: "按住角栓向上轻提，米粒粒尤其适合。" },
-        { icon: "mask", title: "导出膜", desc: "贴在成片黑头上，来回揉开后整片带走。" },
-        { icon: "toner", title: "修护", desc: "依次用爽肤棉、修护乳覆盖皮肤。" }
+      drawModalClose(x + cardW - 30, y + 32, closeModal);
+      text("玩法说明", x + pad, y + 46, 24, t.ink, 600, true);
+
+      const tabY = y + 64;
+      const tabs = [
+        { id: "tools", label: "工具与修护" },
+        { id: "spots", label: "角栓类型" }
       ];
-      const compact = cardH < 540;
-      const rowH = compact ? 53 : 61;
-      rows.forEach(function (row, index) {
-        const ry = y + 99 + index * rowH;
-        ctx.fillStyle = t.paper;
-        ctx.beginPath();
-        ctx.arc(x + 42, ry + 21, 18, 0, Math.PI * 2);
-        ctx.fill();
-        drawIcon(row.icon, x + 42, ry + 21, 20, t.accent, 1.55);
-        text(row.title, x + 70, ry + 17, 13.5, t.ink, 600, true);
-        text(fitText(row.desc, cardW - 94, 10.3, 400, false), x + 70, ry + 35, 10.3, t.muted);
+      let tabX = x + pad;
+      tabs.forEach(function (entry) {
+        const active = tab === entry.id;
+        const tw = measure(entry.label, 12.5, active ? 600 : 500, true);
+        text(entry.label, tabX, tabY + 16, 12.5, active ? t.ink : t.muted, active ? 600 : 500, true, "left", "middle");
+        if (active) {
+          ctx.fillStyle = t.ink;
+          ctx.fillRect(tabX, tabY + 28, tw, 2);
+        }
+        addHit(tabX - 8, tabY, tw + 16, 32, "help-tab-" + entry.id, entry.label, function () {
+          ui.helpTab = entry.id;
+          sound("tap");
+          stateDirty = true;
+        });
+        tabX += tw + 28;
       });
-      const noteY = y + 99 + rows.length * rowH + 4;
-      rrFill(x + 20, noteY, cardW - 40, 42, 13, rgba(t.blush, 0.1));
-      text("虚构解压玩法，请勿模仿到真实皮肤。", x + cardW / 2, noteY + 21.5, 10.3, t.accent, 500, false, "center", "middle");
-      drawDockButton(x + 20, y + cardH - 56, cardW - 40, 40, "知道了", true, "help-close", closeModal);
+      ctx.fillStyle = rgba(t.ink, 0.16);
+      ctx.fillRect(x, tabY + 31, cardW, 1);
+
+      const listY = tabY + 42;
+      const listH = cardH - (listY - y) - 112;
+      if (tab === "spots") {
+        const rows = [
+          { name: "黑头", color: "#8A5A36", desc: "挤压器按住，或用吸管、导出膜" },
+          { name: "白头", color: "#E7D2B6", desc: "微针开口 → 挤压器按住" },
+          { name: "红肿痘", color: "#C74B3E", desc: "微针开口 → 挤压器，会留红印" },
+          { name: "米粒粒", color: "#F3E4D0", desc: "镊子按住，向上拔出" },
+          { name: "杂毛", color: "#3E322A", desc: "镊子按住，向上拔出" },
+          { name: "油脂粒", color: "#D9B45A", desc: "湿巾擦掉，或吸管慢吸" },
+          { name: "深层角栓", color: "#94603A", desc: "挤压器需两轮；也能吸管或贴膜" },
+          { name: "星屑角栓", color: "#E3B054", desc: "挤压器、吸管或导出膜均可" }
+        ];
+        const rowH = Math.min(52, listH / rows.length);
+        rows.forEach(function (row, index) {
+          const ry = listY + index * rowH;
+          ctx.fillStyle = rgba(t.ink, 0.1);
+          ctx.fillRect(x + pad, ry, innerW, 1);
+          ctx.fillStyle = row.color;
+          ctx.fillRect(x + pad, ry + rowH / 2 - 7, 14, 14);
+          ctx.strokeStyle = rgba(t.ink, 0.45);
+          ctx.lineWidth = 1;
+          ctx.strokeRect(x + pad + 0.5, ry + rowH / 2 - 6.5, 13, 13);
+          text(row.name, x + pad + 26, ry + rowH / 2, 13, t.ink, 600, true, "left", "middle");
+          text(fitText(row.desc, innerW - 108, 10, 400, false), x + cardW - pad, ry + rowH / 2, 10, t.muted, 400, false, "right", "middle");
+        });
+      } else {
+        const rows = [
+          { icon: "extractor", name: "挤压器", desc: "黑头、深层、星屑；白头红痘先开口" },
+          { icon: "needle", name: "微针", desc: "白头、红肿痘：点一下开个小口" },
+          { icon: "tweezers", name: "镊子", desc: "米粒粒、杂毛：按住后向上拔" },
+          { icon: "mask", name: "导出膜", desc: "成片黑头、深层：揉开后整片揭下" },
+          { icon: "suction", name: "吸管", desc: "黑头、深层、星屑、油脂粒：按住慢吸" },
+          { icon: "wipe", name: "湿巾", desc: "擦掉油脂粒，也能减轻泛红" },
+          { icon: "cold", name: "冷敷棉", desc: "第 1 步：扫满皮肤，压住泛红" },
+          { icon: "toner", name: "爽肤棉", desc: "第 2 步：扫满皮肤，擦匀" },
+          { icon: "cream", name: "修护乳", desc: "第 3 步：扫满皮肤，封住水润" }
+        ];
+        const rowH = Math.min(48, listH / rows.length);
+        rows.forEach(function (row, index) {
+          const ry = listY + index * rowH;
+          ctx.fillStyle = rgba(t.ink, 0.1);
+          ctx.fillRect(x + pad, ry, innerW, 1);
+          drawIcon(row.icon, x + pad + 11, ry + rowH / 2, 20, t.ink, 1.5);
+          text(row.name, x + pad + 32, ry + rowH / 2, 12.5, t.ink, 600, true, "left", "middle");
+          text(fitText(row.desc, innerW - 104, 9.6, 400, false), x + cardW - pad, ry + rowH / 2, 9.6, t.muted, 400, false, "right", "middle");
+        });
+      }
+
+      text("虚构解压玩法，请勿在真实皮肤上模仿。", x + cardW / 2, y + cardH - 82, 10, t.muted, 400, false, "center", "middle");
+      drawDockButton(x + pad, y + cardH - 66, innerW, 46, "知道了", true, "help-close", closeModal);
     }
 
     function drawZenModal(modal) {
@@ -4877,11 +6349,12 @@
       const x = 12;
       const cw = w - 24;
       drawModalScrim(closeModal);
-      drawModalCard(x, y, cw, cardH + 28, 28);
-      rrFill(w / 2 - 18, y + 10, 36, 4, 2, rgba(t.ink, 0.18));
+      drawModalCard(x, y, cw, cardH + 28, 2);
+      ctx.fillStyle = rgba(t.ink, 0.65);
+      ctx.fillRect(x, y, cw, 1);
       drawModalClose(x + cw - 30, y + 34, closeModal);
       text("自由护理", x + 24, y + 52, 25, t.ink, 600, true);
-      text("选一片想照顾的皮肤，不限时、不计星级。", x + 24, y + 74, 11, t.muted);
+      text("选一片皮肤，不限时、不计星级。", x + 24, y + 74, 11, t.muted);
       const selected = modal.scene || save.profile.lastZenScene || "nose";
       const sceneKeys = ["nose", "cheek", "forehead", "back"];
       const gap = 10;
@@ -4893,9 +6366,11 @@
         const tx = x + 22 + col * (tileW + gap);
         const ty = y + 94 + row * (tileH + gap);
         const active = selected === key;
-        rrFill(tx, ty, tileW, tileH, 19, t.paper);
+        ctx.fillStyle = t.card;
+        ctx.fillRect(tx, ty, tileW, tileH);
         ctx.save();
-        rrPath(ctx, tx, ty, tileW, tileH, 19);
+        ctx.beginPath();
+        ctx.rect(tx, ty, tileW, tileH);
         ctx.clip();
         drawSceneImage(key, tx, ty, tileW, tileH - 34, 0, C.SCENES[key].focus[0], C.SCENES[key].focus[1]);
         const veil = ctx.createLinearGradient(0, ty + tileH - 63, 0, ty + tileH);
@@ -4904,15 +6379,15 @@
         ctx.fillStyle = veil;
         ctx.fillRect(tx, ty + tileH - 64, tileW, 64);
         ctx.restore();
-        rrStroke(tx, ty, tileW, tileH, 19, active ? t.accent : t.line, active ? 2 : 1);
-        text(C.SCENES[key].name, tx + 12, ty + tileH - 12, 12.5, active ? t.accent : t.ink, 600, true);
+        ctx.strokeStyle = active ? t.ink : rgba(t.ink, 0.3);
+        ctx.lineWidth = active ? 2 : 1;
+        ctx.strokeRect(tx + 0.5, ty + 0.5, tileW - 1, tileH - 1);
+        text(C.SCENES[key].name, tx + 12, ty + tileH - 13, 12.5, t.ink, 600, true);
         text(C.SCENES[key].zenTypes.length + " 颗角栓", tx + tileW - 11, ty + tileH - 12, 9.3, t.muted, 400, false, "right");
         if (active) {
           ctx.fillStyle = t.dark;
-          ctx.beginPath();
-          ctx.arc(tx + tileW - 18, ty + 18, 10, 0, Math.PI * 2);
-          ctx.fill();
-          drawIcon("check", tx + tileW - 18, ty + 18, 12, t.onDark, 2);
+          ctx.fillRect(tx + tileW - 26, ty + 8, 18, 18);
+          drawIcon("check", tx + tileW - 17, ty + 17, 12, t.onDark, 2);
         }
         addHit(tx, ty, tileW, tileH, "zen-scene-" + key, C.SCENES[key].name, function () {
           ui.modal.scene = key;
@@ -4920,7 +6395,7 @@
           stateDirty = true;
         });
       });
-      drawDockButton(x + 22, y + cardH - 58, cw - 44, 44, "开始自由护理", true, "zen-start", function () {
+      drawDockButton(x + 22, y + cardH - 58, cw - 44, 44, "开始护理", true, "zen-start", function () {
         startZen(selected);
       });
     }
@@ -4941,8 +6416,9 @@
       const unlocked = !!record;
       const rarity = C.RARITIES[specimen.rarity];
       drawModalScrim(closeModal);
-      drawModalCard(x, y, cw, cardH + 28, 28);
-      rrFill(w / 2 - 18, y + 10, 36, 4, 2, rgba(t.ink, 0.18));
+      drawModalCard(x, y, cw, cardH + 28, 2);
+      ctx.fillStyle = rgba(t.ink, 0.65);
+      ctx.fillRect(x, y, cw, 1);
       drawModalClose(x + cw - 30, y + 34, closeModal);
       drawSpecimen(specimen.id, w / 2, y + Math.min(125, cardH * 0.27), 128, !unlocked);
       if (unlocked) {
@@ -4950,25 +6426,31 @@
         const rarityLabel = rarity.name + " · 已收录 ×" + record.count;
         const pw = measure(rarityLabel, 10, 600, false) + 24;
         drawPill(rarityLabel, w / 2 - pw / 2, y + constY(cardH, 0.46), {
-          bg: rgba(rarity.color, 0.12),
+          bg: rgba(t.paper, 0.8),
           color: rarity.color,
           size: 10,
           h: 25,
-          padX: 12
+          padX: 12,
+          radius: 0,
+          border: rgba(rarity.color, 0.55)
         });
         paragraph(specimen.desc, w / 2, y + constY(cardH, 0.58), cw - 64, 12, 19, t.muted, 400, false, 3, "center");
-        rrFill(x + 22, y + cardH - 124, cw - 44, 46, 15, rgba(t.accentSoft, 0.56));
-        drawIcon("info", x + 42, y + cardH - 101, 17, t.accent);
-        text("遇见方式", x + 58, y + cardH - 106, 9.3, t.accent, 600);
-        text(specimen.hint, x + 58, y + cardH - 91, 10.5, t.ink, 500);
+        ctx.fillStyle = rgba(t.card, 0.7);
+        ctx.fillRect(x + 22, y + cardH - 124, cw - 44, 50);
+        ctx.strokeStyle = rgba(t.ink, 0.25);
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x + 22.5, y + cardH - 123.5, cw - 45, 49);
+        drawIcon("info", x + 42, y + cardH - 99, 17, t.accent);
+        text("遇见方式", x + 58, y + cardH - 104, 9.3, t.accent, 600);
+        text(specimen.hint, x + 58, y + cardH - 88, 10.5, t.ink, 500);
       } else {
-        text("还有一位小住客没见面", w / 2, y + constY(cardH, 0.43), 22, t.ink, 600, true, "center");
+        text("还没遇见", w / 2, y + constY(cardH, 0.43), 22, t.ink, 600, true, "center");
         text("尚未收录", w / 2, y + constY(cardH, 0.49), 11, t.muted, 500, false, "center");
-        rrFill(x + 22, y + constY(cardH, 0.56), cw - 44, 72, 18, rgba(t.accentSoft, 0.48));
-        text(spaced("HINT"), x + 40, y + constY(cardH, 0.56) + 22, 8, t.accent, 600);
+        rrFill(x + 22, y + constY(cardH, 0.56), cw - 44, 72, 0, rgba(t.card, 0.7));
+        text("提示", x + 40, y + constY(cardH, 0.56) + 22, 9.5, t.accent, 600);
         paragraph(specimen.hint, x + 40, y + constY(cardH, 0.56) + 31, cw - 80, 11.5, 18, t.ink, 500, false, 2);
       }
-      drawDockButton(x + 22, y + cardH - 60, cw - 44, 44, unlocked ? "收好这枚图鉴" : "继续去遇见", true, "specimen-close", closeModal);
+      drawDockButton(x + 22, y + cardH - 60, cw - 44, 44, unlocked ? "收好图鉴" : "继续去遇见", true, "specimen-close", closeModal);
     }
 
     function constY(cardH, ratio) {
@@ -4979,62 +6461,229 @@
       const t = theme();
       const w = view.w;
       const cardW = w - 32;
-      const cardH = Math.min(470, view.h - 50);
+      const cardH = Math.min(372, view.h - 50);
       const x = 16;
       const y = (view.h - cardH) / 2;
       drawModalScrim(closeModal);
       drawModalCard(x, y, cardW, cardH);
-      drawModalClose(x + cardW - 28, y + 28, closeModal);
-      text(spaced("PERSONAL STUDIO"), x + 24, y + 34, 8, t.accent, 600);
-      text("关于澄净事务所", x + 24, y + 68, 24, t.ink, 600, true);
-      const intro = "一间只属于你的微距护理事务所。没有排行，没有催促，只有十份预约、四片皮肤和十二位小住客。";
-      let cursorY = paragraph(intro, x + 24, y + 88, cardW - 48, 11.5, 19, t.muted, 400, false, 3);
+      drawModalClose(x + cardW - 30, y + 32, closeModal);
+      text("关于", x + 24, y + 50, 25, t.ink, 600, true);
+      const intro = "个人版清洁游戏。进度只保存在当前设备，不上传。";
+      let cursorY = paragraph(intro, x + 24, y + 72, cardW - 48, 11.5, 19, t.muted, 400, false, 3);
       const facts = [
-        ["内容", "10 份预约 · 4 个微距场景 · 12 枚图鉴"],
-        ["成长", "4 类永久工具升级 · 3 套氛围香调"],
-        ["日常", "每日微距 · 自由护理 · 连续到访手账"],
-        ["数据", "个人离线版，进度只保存在当前设备"],
-        ["声音", "所有音效均由程序实时合成"]
+        ["内容", "16 份预约 · 4 片皮肤 · 18 枚图鉴"],
+        ["工具", "6 种净肤工具 · 3 步修护"],
+        ["玩法", "预约 · 每日微距 · 自由护理"],
+        ["声音", "全部由程序实时合成"]
       ];
-      cursorY += 12;
+      cursorY += 14;
       facts.forEach(function (fact) {
         text(fact[0], x + 24, cursorY + 11, 10.5, t.accent, 600);
         text(fitText(fact[1], cardW - 108, 10.5, 400, false), x + 78, cursorY + 11, 10.5, t.ink, 400);
-        cursorY += 28;
+        cursorY += 30;
       });
-      rrFill(x + 20, y + cardH - 102, cardW - 40, 40, 13, rgba(t.blush, 0.1));
-      text("虚构解压玩法，不构成医疗或护肤建议。", x + cardW / 2, y + cardH - 82, 10.2, t.accent, 500, false, "center", "middle");
-      drawDockButton(x + 20, y + cardH - 57, cardW - 40, 40, "知道了", true, "about-close", closeModal);
+      ctx.fillStyle = rgba(t.ink, 0.14);
+      ctx.fillRect(x + 24, y + cardH - 94, cardW - 48, 1);
+      text("虚构解压玩法，不构成医疗或护肤建议。", x + cardW / 2, y + cardH - 74, 10.2, t.muted, 400, false, "center", "middle");
+      drawDockButton(x + 20, y + cardH - 58, cardW - 40, 44, "好的", true, "about-close", closeModal);
     }
 
     function drawConfirmResetModal() {
       const t = theme();
       const w = view.w;
       const cardW = Math.min(366, w - 36);
-      const cardH = 282;
+      const cardH = 270;
       const x = (w - cardW) / 2;
       const y = (view.h - cardH) / 2;
       drawModalScrim();
       drawModalCard(x, y, cardW, cardH);
-      ctx.fillStyle = rgba(t.blush, 0.14);
-      ctx.beginPath();
-      ctx.arc(x + cardW / 2, y + 52, 25, 0, Math.PI * 2);
-      ctx.fill();
-      drawIcon("trash", x + cardW / 2, y + 52, 25, t.blush, 1.65);
-      text("重置整本手账？", w / 2, y + 102, 22, t.ink, 600, true, "center");
-      paragraph("预约进度、图鉴、净肤币、工具升级和偏好都会清空，且无法恢复。", w / 2, y + 119, cardW - 58, 11.2, 18, t.muted, 400, false, 3, "center");
-      drawDockButton(x + 22, y + 182, cardW - 44, 42, "确认重置", true, "reset-confirm", function () {
+      ctx.strokeStyle = rgba(t.ink, 0.5);
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + cardW / 2 - 22.5, y + 28.5, 44, 44);
+      drawIcon("trash", x + cardW / 2, y + 50, 23, t.ink, 1.65);
+      text("重置整本手账？", w / 2, y + 100, 22, t.ink, 600, true, "center");
+      paragraph("预约、图鉴、净肤币、升级和设置都会清空，无法恢复。", w / 2, y + 116, cardW - 58, 11.2, 18, t.muted, 400, false, 2, "center");
+      drawDockButton(x + 22, y + 170, cardW - 44, 42, "确认重置", true, "reset-confirm", function () {
         resetProgress();
       });
-      rrFill(x + 22, y + 232, cardW - 44, 34, 17, rgba(t.ink, 0.04));
-      text("再想想", w / 2, y + 249.5, 11.5, t.muted, 500, false, "center", "middle");
-      addHit(x + 22, y + 232, cardW - 44, 34, "reset-cancel", "再想想", closeModal);
+      rrFill(x + 22, y + 220, cardW - 44, 36, 0, rgba(t.ink, 0.03));
+      rrStroke(x + 22, y + 220, cardW - 44, 36, 0, rgba(t.ink, 0.2), 1);
+      text("再想想", w / 2, y + 237.5, 11.5, t.muted, 500, false, "center", "middle");
+      addHit(x + 22, y + 220, cardW - 44, 34, "reset-cancel", "再想想", closeModal);
+    }
+
+    function drawPickModal(modal) {
+      const t = theme();
+      const w = view.w;
+      const h = view.h;
+      const safeBottom = view.safeBottom;
+      const tab = modal.tab || "guest";
+      const selected = homeSelectedCase();
+      const item = selected.item;
+      const selectedIndex = selected.index;
+
+      ctx.fillStyle = "rgba(18,13,11,0.34)";
+      ctx.fillRect(0, 0, w, h);
+
+      const sheetY = Math.max(view.safeTop + (view.compact ? 118 : 144), Math.round(h * 0.25));
+      ctx.fillStyle = t.paper;
+      ctx.fillRect(0, sheetY, w, h - sheetY);
+      ctx.fillStyle = rgba(t.ink, 0.55);
+      ctx.fillRect(0, sheetY, w, 1);
+
+      const tabY = sheetY + 12;
+      const tabs = [
+        { id: "guest", label: "客人" },
+        { id: "amount", label: "数量" }
+      ];
+      let tx = 18;
+      tabs.forEach(function (entry) {
+        const active = tab === entry.id;
+        const tw = measure(entry.label, 16, active ? 600 : 500, true);
+        text(entry.label, tx, tabY + 20, 16, active ? t.ink : t.muted, active ? 600 : 500, true, "left", "middle");
+        if (active) {
+          ctx.fillStyle = t.ink;
+          ctx.fillRect(0, tabY + 41, tx + tw + 12, 2);
+        }
+        addHit(tx - 10, tabY, tw + 24, 40, "pick-tab-" + entry.id, entry.label, function () {
+          ui.modal.tab = entry.id;
+          sound("tap");
+          stateDirty = true;
+        });
+        tx += tw + 30;
+      });
+      let unlockedCount = 0;
+      for (let i = 0; i < C.CASES.length; i += 1) {
+        if (caseUnlocked(i)) unlockedCount += 1;
+      }
+      text("已解锁 " + unlockedCount + " / " + C.CASES.length, w - 18, tabY + 20, 10.5, t.muted, 400, false, "right", "middle");
+      ctx.fillStyle = rgba(t.ink, 0.14);
+      ctx.fillRect(0, tabY + 43, w, 1);
+
+      const contentTop = tabY + 56;
+      const bottomBarH = 68 + safeBottom;
+      const bottomBarY = h - bottomBarH;
+
+      if (tab === "amount") {
+        const options = [
+          { id: "few", label: "少量", sub: "约 65%", desc: "轻松一点" },
+          { id: "std", label: "标准", sub: "原定数量", desc: "推荐" },
+          { id: "many", label: "加量", sub: "约 150%", desc: "多一点" },
+          { id: "max", label: "爆满", sub: "约 200%", desc: "一次清过瘾" }
+        ];
+        const gap = 10;
+        const tileW = (w - 36 - gap) / 2;
+        const tileH = view.compact ? 82 : 96;
+        options.forEach(function (opt, index) {
+          const col = index % 2;
+          const row = Math.floor(index / 2);
+          const bx = 18 + col * (tileW + gap);
+          const by = contentTop + 2 + row * (tileH + gap);
+          const active = ui.homeAmount === opt.id;
+          ctx.fillStyle = active ? rgba(t.ink, 0.05) : t.card;
+          ctx.fillRect(bx, by, tileW, tileH);
+          rrStroke(bx, by, tileW, tileH, 0, active ? t.ink : rgba(t.ink, 0.24), active ? 2 : 1);
+          const sample = expandTypes(item.types, opt.id).length;
+          text(opt.label, bx + 14, by + 25, 19, t.ink, 600, true);
+          text(opt.sub, bx + tileW - 14, by + 24, 10.5, t.muted, 400, false, "right");
+          text("本局 " + sample + " 颗", bx + 14, by + 52, 12, active ? t.accent : t.muted, active ? 600 : 400);
+          text(opt.desc, bx + 14, by + 72, 10, t.faint, 400);
+          if (active) {
+            drawIcon("check", bx + tileW - 20, by + tileH - 20, 13, t.accent, 1.9);
+          }
+          addHit(bx, by, tileW, tileH, "pick-amount-" + opt.id, opt.label, function () {
+            ui.homeAmount = opt.id;
+            sound("tap");
+            stateDirty = true;
+          });
+        });
+        const noteY = contentTop + 2 + tileH * 2 + gap + 16;
+        text("数量只改变这一局的角栓数量，不影响已解锁预约。", 18, noteY, 11, t.muted, 400);
+        text(item.patient + " · " + item.title + " · " + C.SCENES[item.scene].name, 18, noteY + 22, 11.5, t.ink, 500);
+      } else {
+        const cols = 4;
+        const gap = 6;
+        const tileW = (w - 36 - gap * (cols - 1)) / cols;
+        const tileH = view.compact ? 42 : 46;
+        const gridTop = contentTop + 2;
+        C.CASES.forEach(function (entry, index) {
+          const col = index % cols;
+          const row = Math.floor(index / cols);
+          const bx = 18 + col * (tileW + gap);
+          const by = gridTop + row * (tileH + gap);
+          const unlocked = caseUnlocked(index);
+          const active = selectedIndex === index;
+          const cleared = !!save.profile.cases[entry.id];
+          ctx.fillStyle = active ? t.card : unlocked ? rgba(t.card, 0.6) : rgba(t.card, 0.18);
+          ctx.fillRect(bx, by, tileW, tileH);
+          rrStroke(bx, by, tileW, tileH, 0, active ? t.ink : rgba(t.ink, unlocked ? 0.22 : 0.1), active ? 2 : 1);
+          if (active) {
+            ctx.fillStyle = t.ink;
+            ctx.fillRect(bx, by + tileH - 3, tileW, 3);
+          }
+          text(entry.no, bx + 6, by + 12, 8.5, active ? t.accent : t.faint, 600, false, "left", "middle");
+          text(entry.patient, bx + tileW / 2, by + tileH / 2 + 4, view.compact ? 12.5 : 13.5, active ? t.ink : unlocked ? t.ink : t.faint, active ? 600 : 500, false, "center", "middle");
+          if (!unlocked) {
+            drawIcon("lock", bx + tileW - 12, by + 12, 11, t.faint, 1.6);
+          } else if (cleared) {
+            ctx.fillStyle = t.accent;
+            ctx.beginPath();
+            ctx.arc(bx + tileW - 11, by + 11, 3, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          addHit(bx, by, tileW, tileH, "pick-guest-" + entry.id, entry.patient, function () {
+            if (!unlocked) {
+              showToast("先完成上一份预约");
+              sound("error");
+              return;
+            }
+            ui.homeChoice = entry.id;
+            sound("tap");
+            stateDirty = true;
+          });
+        });
+        const gridBottom = gridTop + Math.ceil(C.CASES.length / cols) * (tileH + gap);
+        const infoTop = gridBottom + 6;
+        ctx.fillStyle = rgba(t.ink, 0.14);
+        ctx.fillRect(18, infoTop, w - 36, 1);
+        text(item.title, 18, infoTop + 26, 19, t.ink, 600, true);
+        const meta = C.SCENES[item.scene].name + " · " + expandTypes(item.types, ui.homeAmount).length + " 颗";
+        text(meta, w - 18, infoTop + 24, 10.5, t.muted, 400, false, "right", "middle");
+        text(item.concern, 18, infoTop + 46, 10.5, t.accent, 500);
+        paragraph(item.desc, 18, infoTop + 58, w - 36, 11.2, 17, t.muted, 400, false, 2);
+        text("客人按顺序解锁 · 点名字切换预约", 18, infoTop + 102, 10, t.faint, 400);
+      }
+
+      ctx.fillStyle = rgba(t.ink, 0.16);
+      ctx.fillRect(0, bottomBarY, w, 1);
+      ctx.fillStyle = t.paper;
+      ctx.fillRect(0, bottomBarY + 1, w, bottomBarH - 1);
+      const barY = bottomBarY + 11;
+      const barH = 46;
+      const backW = 78;
+      rrFill(18, barY, backW, barH, 0, t.paper);
+      rrStroke(18, barY, backW, barH, 0, rgba(t.ink, 0.45), 1);
+      text("返回", 18 + backW / 2, barY + barH / 2 + 0.5, 13, t.ink, 500, false, "center", "middle");
+      addHit(18, barY, backW, barH, "pick-back", "返回", function () {
+        sound("back");
+        closeModal();
+      });
+      const startX = 18 + backW + 10;
+      const startW = w - startX - 18;
+      const finalCount = expandTypes(item.types, ui.homeAmount).length;
+      ctx.fillStyle = t.dark;
+      ctx.fillRect(startX, barY, startW, barH);
+      text("开始清洁 · " + finalCount + " 颗", startX + startW / 2, barY + barH / 2 + 0.5, 14, t.onDark, 600, false, "center", "middle");
+      addHit(startX, barY, startW, barH, "pick-start", "开始清洁", function () {
+        startHomeChoice();
+      });
     }
 
     function drawModal() {
       const modal = ui.modal;
       if (!modal) return;
       if (modal.type === "tutorial") drawTutorialModal();
+      else if (modal.type === "pick") drawPickModal(modal);
       else if (modal.type === "pause") drawPauseModal();
       else if (modal.type === "help") drawHelpModal();
       else if (modal.type === "zen") drawZenModal(modal);
@@ -5051,8 +6700,12 @@
       const width = measure(label, 11.5, 500, false) + 28;
       const x = (view.w - width) / 2;
       let y = view.safeTop + 76;
-      if (ui.screen === "play") y = view.h - (154 + view.safeBottom) - 76;
+      if (ui.screen === "cases" || ui.screen === "album" || ui.screen === "shop" || ui.screen === "journal") {
+        y = view.h - (64 + view.safeBottom) - 46;
+      }
+      if (ui.screen === "play") y = view.h - (DOCK_H + view.safeBottom) - 70;
       if (ui.screen === "result") y = view.h - view.safeBottom - 166;
+      if (ui.modal) y = view.safeTop + 76;
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.shadowColor = "rgba(26,19,16,0.22)";
@@ -5144,6 +6797,8 @@
       return {
         screen: ui.screen,
         modal: ui.modal ? ui.modal.type : null,
+        homeChoice: ui.homeChoice,
+        homeAmount: ui.homeAmount,
         profile: {
           name: p.name,
           coins: p.coins,
@@ -5238,6 +6893,8 @@
         },
         scrollY: Math.round(ui.scrollY * 10) / 10,
         maxScroll: Math.round(ui.maxScroll * 10) / 10,
+        homeChoice: ui.homeChoice,
+        homeAmount: ui.homeAmount,
         hits: hits.map(function (hit) {
           return {
             id: hit.id,
@@ -5273,6 +6930,17 @@
           cleanDone: run.cleanDone,
           pressure: Math.round(run.pressure * 100) / 100,
           pressureTarget: run.pressureTarget,
+          suction: Math.round(run.suction * 100) / 100,
+          suctionTarget: run.suctionTarget,
+          shake: Math.round(run.shake * 100) / 100,
+          peelFlash: run.peelFlash
+            ? {
+                x: Math.round(run.peelFlash.x * 10) / 10,
+                y: Math.round(run.peelFlash.y * 10) / 10,
+                count: run.peelFlash.count,
+                life: Math.round(run.peelFlash.life * 100) / 100
+              }
+            : null,
           mask: run.mask ? {
             x: Math.round(run.mask.x * 10) / 10,
             y: Math.round(run.mask.y * 10) / 10,
@@ -5284,8 +6952,9 @@
           care: {
             coverage: Math.round(careCoverage(run.careStep) * 1000) / 1000,
             target: Math.round(careTarget() * 1000) / 1000,
-            toner: Math.round(careCoverage(0) * 1000) / 1000,
-            cream: Math.round(careCoverage(1) * 1000) / 1000
+            cold: Math.round(careCoverage(0) * 1000) / 1000,
+            toner: Math.round(careCoverage(1) * 1000) / 1000,
+            cream: Math.round(careCoverage(2) * 1000) / 1000
           },
           hint: run.hint.life > 0 ? run.hint.text : "",
           hand: {
@@ -5298,6 +6967,7 @@
               id: spot.id,
               type: spot.type,
               state: spot.state,
+              removedSource: spot.removedSource || "",
               x: Math.round(spot.x * 10) / 10,
               y: Math.round(spot.y * 10) / 10,
               soft: Math.round(spot.soft * 100) / 100,

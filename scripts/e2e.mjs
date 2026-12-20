@@ -71,7 +71,7 @@ async function openPage(browser, baseUrl, options) {
   await page.waitForFunction(() => typeof window.render_game_to_text === "function", null, {
     timeout: 8000
   });
-  await page.waitForTimeout(180);
+  await page.waitForTimeout(520);
   return { context, page, errors };
 }
 
@@ -171,14 +171,24 @@ async function warmAllSpots(page) {
 
 async function clearAllSpots(page, options) {
   const config = options || {};
-  const facts = { usedMask: false, pulledMilia: 0, needleOpened: 0 };
+  const facts = {
+    usedMask: false,
+    pulledMilia: 0,
+    pulledHair: 0,
+    wipedSebum: 0,
+    suctioned: 0,
+    needleOpened: 0
+  };
   let state = await getState(page);
-  const whiteheads = state.run.spots.filter(
-    (item) => item.type === "whitehead" && item.state === "active" && !item.opened
+  const needOpen = state.run.spots.filter(
+    (item) =>
+      (item.type === "whitehead" || item.type === "pimple") &&
+      item.state === "active" &&
+      !item.opened
   );
-  if (whiteheads.length) {
+  if (needOpen.length) {
     await clickHit(page, "tool-needle");
-    for (const spot of whiteheads) {
+    for (const spot of needOpen) {
       await pressAt(page, spot.x, spot.y, 80);
       facts.needleOpened += 1;
     }
@@ -205,18 +215,45 @@ async function clearAllSpots(page, options) {
     }
   }
 
-  for (let round = 0; round < 6; round += 1) {
+  if (config.useSuction) {
+    state = await getState(page);
+    const suctionTargets = state.run.spots.filter(
+      (item) =>
+        item.state === "active" &&
+        ["blackhead", "glitter", "sebum"].includes(item.type)
+    );
+    if (suctionTargets.length) {
+      await clickHit(page, "tool-suction");
+      for (const spot of suctionTargets.slice(0, config.suctionCount || 2)) {
+        await pressAt(page, spot.x, spot.y, 1600);
+        const after = await getState(page);
+        const updated = after.run && after.run.spots.find((item) => item.id === spot.id);
+        if (updated && updated.state === "removed") facts.suctioned += 1;
+      }
+    }
+  }
+
+  for (let round = 0; round < 8; round += 1) {
     state = await getState(page);
     const active = state.run.spots.filter((item) => item.state === "active");
     if (!active.length) break;
     for (const spot of active) {
-      if (spot.type === "whitehead" && !spot.opened) continue;
-      if (spot.type === "milia") {
+      if ((spot.type === "whitehead" || spot.type === "pimple") && !spot.opened) continue;
+      if (spot.type === "milia" || spot.type === "hair") {
         await clickHit(page, "tool-tweezers");
         await pullUpAt(page, spot.x, spot.y);
         const afterPull = await getState(page);
         const updated = afterPull.run && afterPull.run.spots.find((item) => item.id === spot.id);
-        if (updated && updated.state === "removed") facts.pulledMilia += 1;
+        if (updated && updated.state === "removed") {
+          if (spot.type === "milia") facts.pulledMilia += 1;
+          else facts.pulledHair += 1;
+        }
+      } else if (spot.type === "sebum") {
+        await clickHit(page, "tool-wipe");
+        await pressAt(page, spot.x, spot.y, 90);
+        const afterWipe = await getState(page);
+        const updated = afterWipe.run && afterWipe.run.spots.find((item) => item.id === spot.id);
+        if (updated && updated.state === "removed") facts.wipedSebum += 1;
       } else {
         await clickHit(page, "tool-extractor");
         await pressAt(page, spot.x, spot.y, 1450);
@@ -261,7 +298,7 @@ async function sweepCareArea(page) {
 }
 
 async function finishCare(page) {
-  for (let index = 0; index < 2; index += 1) {
+  for (let index = 0; index < 3; index += 1) {
     await sweepCareArea(page);
     let state = await getState(page);
     if (state.screen === "result") return;
@@ -274,11 +311,15 @@ async function finishCare(page) {
       "修护覆盖率不足：" + state.run.care.coverage + "/" + state.run.care.target
     );
     await clickHit(page, "care-next");
-    if (index === 0) {
+    if (index < 2) {
       state = await waitForState(
         page,
-        (value) => value.screen === "play" && value.run && value.run.phase === 2 && value.run.careStep === 1,
-        "进入修护乳步骤"
+        (value) =>
+          value.screen === "play" &&
+          value.run &&
+          value.run.phase === 2 &&
+          value.run.careStep === index + 1,
+        "进入下一步修护"
       );
     }
   }
@@ -294,7 +335,7 @@ async function playCase(page, options) {
     "进入净肤阶段"
   );
   const toolIds = (await getState(page)).hits.map((item) => item.id);
-  for (const required of ["tool-extractor", "tool-needle", "tool-tweezers", "tool-mask"]) {
+  for (const required of ["tool-extractor", "tool-needle", "tool-tweezers", "tool-mask", "tool-suction", "tool-wipe"]) {
     assert(toolIds.includes(required), "净肤工具栏缺少 " + required);
   }
   if (config.beforeClean) await config.beforeClean();
@@ -317,8 +358,12 @@ async function enterFreshFirstCase(page) {
   let state = await getState(page);
   assert(state.screen === "home", "初始页不是首页");
   await clickHit(page, "home-start");
+  state = await waitForState(page, (value) => value.modal === "pick", "打开选客面板");
+  await clickHit(page, "pick-start");
   state = await waitForState(page, (value) => value.screen === "play", "开始首局");
   assert(state.modal === "tutorial", "首次预约没有弹出教学");
+  await clickHit(page, "tutorial-next");
+  await clickHit(page, "tutorial-next");
   await clickHit(page, "tutorial-close");
   state = await waitForState(page, (value) => value.modal === null && value.run && value.run.phase === 0, "关闭教学");
   return state;
@@ -348,8 +393,10 @@ async function run() {
       assert(state.screen === "home", "首页未加载");
       assert(state.view.w >= 400 && state.view.h >= 760, "手机画框尺寸异常");
       assert(desktop.errors.length === 0, "首页出现运行错误：" + desktop.errors.join(" | "));
+      await page.evaluate(() => window.advanceTime(32));
+      await page.waitForTimeout(80);
       await page.screenshot({ path: path.join(OUT, "01-desktop-home.png"), fullPage: true });
-      return "1440×1000 编辑式三栏布局，画框 " + state.view.w + "×" + state.view.h;
+      return "全屏皮肤封面与竖屏画框 " + state.view.w + "×" + state.view.h;
     });
 
     let firstResult = null;
@@ -546,6 +593,86 @@ async function run() {
       );
     });
 
+    await step("选客面板、数量切换与全类型工具", async () => {
+      await clickHit(page, "home-start");
+      let state = await waitForState(page, (value) => value.modal === "pick", "打开选客面板");
+      assert(state.hits.some((item) => item.id === "pick-tab-amount"), "选客面板缺少数量页签");
+      await clickHit(page, "pick-tab-amount");
+      await clickHit(page, "pick-amount-many");
+      state = await getState(page);
+      assert(state.homeAmount === "many", "数量选择未生效");
+      await clickHit(page, "pick-tab-guest");
+      await clickHit(page, "pick-back");
+      await waitForState(page, (value) => value.modal === null, "关闭选客面板");
+
+      await clickHit(page, "home-zen");
+      await waitForState(page, (value) => value.modal === "zen", "打开自由护理");
+      await clickHit(page, "zen-scene-forehead");
+      await clickHit(page, "zen-start");
+      state = await waitForState(
+        page,
+        (value) => value.screen === "play" && value.run && value.run.scene === "forehead",
+        "开始额头自由护理"
+      );
+      assert(state.run.spots.some((item) => item.type === "pimple"), "额头局缺少红肿痘");
+      assert(state.run.spots.some((item) => item.type === "hair"), "额头局缺少杂毛");
+      assert(state.run.spots.some((item) => item.type === "sebum"), "额头局缺少油脂粒");
+
+      await warmAllSpots(page);
+      await clickHit(page, "phase-warm-next");
+      state = await waitForState(
+        page,
+        (value) => value.run && value.run.phase === 1,
+        "进入额头净肤"
+      );
+      const suctionTarget = state.run.spots.find(
+        (item) => item.state === "active" && ["blackhead", "glitter"].includes(item.type)
+      );
+      assert(suctionTarget, "找不到可吸出的角栓");
+      await clickHit(page, "tool-suction");
+      await pressAt(page, suctionTarget.x, suctionTarget.y, 1700);
+      state = await getState(page);
+      const suctioned = state.run.spots.find((item) => item.id === suctionTarget.id);
+      assert(suctioned.state === "removed", "吸管按住 1.7 秒未能吸出角栓");
+
+      const sebumTarget = state.run.spots.find(
+        (item) => item.type === "sebum" && item.state === "active"
+      );
+      assert(sebumTarget, "找不到油脂粒");
+      await clickHit(page, "tool-wipe");
+      await pressAt(page, sebumTarget.x, sebumTarget.y, 90);
+      state = await getState(page);
+      const wiped = state.run.spots.find((item) => item.id === sebumTarget.id);
+      assert(wiped.state === "removed" && wiped.removedSource === "wipe", "湿巾未擦掉油脂粒");
+
+      const pimple = state.run.spots.find(
+        (item) => item.type === "pimple" && item.state === "active"
+      );
+      assert(pimple, "找不到红肿痘");
+      await clickHit(page, "tool-needle");
+      await pressAt(page, pimple.x, pimple.y, 80);
+      state = await getState(page);
+      assert(state.run.spots.find((item) => item.id === pimple.id).opened, "微针未能给红肿痘开口");
+      await clickHit(page, "tool-extractor");
+      await pressAt(page, pimple.x, pimple.y, 1600);
+      state = await getState(page);
+      assert(state.run.spots.find((item) => item.id === pimple.id).state === "removed", "红肿痘开口后未被挤出");
+
+      const hair = state.run.spots.find((item) => item.type === "hair" && item.state === "active");
+      assert(hair, "找不到杂毛");
+      await clickHit(page, "tool-tweezers");
+      await pullUpAt(page, hair.x, hair.y);
+      state = await getState(page);
+      assert(state.run.spots.find((item) => item.id === hair.id).state === "removed", "镊子未能拔出杂毛");
+
+      await clickHit(page, "play-back");
+      await waitForState(page, (value) => value.modal === "pause", "暂停额头局");
+      await clickHit(page, "pause-exit");
+      await waitForState(page, (value) => value.screen === "home", "退出额头局");
+      assert(desktop.errors.length === 0, "全类型工具运行错误：" + desktop.errors.join(" | "));
+      return "选客面板与数量切换正常；吸管、湿巾、微针+挤压红痘、镊子拔杂毛均可用";
+    });
+
     await step("护肤间升级换肤、图鉴详情与手账设置", async () => {
       await clickHit(page, "nav-shop");
       let state = await waitForState(page, (value) => value.screen === "shop", "护肤间");
@@ -619,17 +746,16 @@ async function run() {
       const home = await getState(mobilePage);
       const box = await getCanvasBox(mobilePage);
       assert(Math.abs(box.width - 390) < 1.5 && Math.abs(box.height - 844) < 1.5, "移动端画布未全屏");
-      const chromeHidden = await mobilePage.evaluate(() => {
-        const top = document.querySelector(".topbar");
-        const rail = document.querySelector(".left-rail");
+      const shellClean = await mobilePage.evaluate(() => {
+        const app = document.getElementById("app");
+        const children = Array.from(app.children).map((el) => el.id || el.tagName);
         return (
-          top &&
-          rail &&
-          getComputedStyle(top).display === "none" &&
-          getComputedStyle(rail).display === "none"
+          children.length === 1 &&
+          children[0] === "gameCanvas" &&
+          !document.querySelector(".topbar, .left-rail, .info-rail")
         );
       });
-      assert(chromeHidden, "移动端仍显示桌面装饰栏");
+      assert(shellClean, "页面仍残留展示型外壳");
       await mobilePage.screenshot({ path: path.join(OUT, "08-mobile-home.png") });
       await enterFreshFirstCase(mobilePage);
       const outcome = await playCase(mobilePage, { useMask: false });

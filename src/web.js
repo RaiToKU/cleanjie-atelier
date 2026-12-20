@@ -27,8 +27,7 @@ async function boot() {
   const fresh = params.has("fresh");
   const manual = params.has("manual");
   const canvas = document.getElementById("gameCanvas");
-  const phoneScreen = canvas.parentElement;
-  const app = document.getElementById("app");
+  const stage = document.getElementById("app");
 
   if (fresh) {
     try {
@@ -70,86 +69,8 @@ async function boot() {
     }
   };
 
-  const ui = {
-    navButtons: Array.from(document.querySelectorAll("[data-nav]")),
-    deskSound: document.getElementById("deskSound"),
-    deskSoundLabel: document.getElementById("deskSoundLabel"),
-    deskHelp: document.getElementById("deskHelp"),
-    deskStart: document.getElementById("deskStart"),
-    deskStartLabel: document.getElementById("deskStartLabel"),
-    deskDaily: document.getElementById("deskDaily"),
-    brandHome: document.getElementById("brandHome")
-  };
-
-  let latestState = null;
-
-  function setText(id, value) {
-    const node = document.getElementById(id);
-    if (node) node.textContent = String(value);
-  }
-
-  function updateDesk(state) {
-    latestState = state;
-    const profile = state.profile;
-    const featured = state.featured;
-    document.documentElement.dataset.theme = profile.theme || "ivory";
-
-    ui.navButtons.forEach((button) => {
-      const target = button.dataset.nav;
-      const active = target === state.screen || (state.screen === "result" && target === "home");
-      button.classList.toggle("is-active", active);
-      if (active) button.setAttribute("aria-current", "page");
-      else button.removeAttribute("aria-current");
-    });
-
-    ui.deskSound.classList.toggle("is-muted", !profile.settings.sound);
-    ui.deskSoundLabel.textContent = profile.settings.sound ? "声音 · 开" : "声音 · 关";
-
-    setText("profileLevel", "Lv." + String(profile.level).padStart(2, "0"));
-    setText("profileTitle", profile.levelTitle);
-    setText("profileSubtitle", profile.name + " · 连续到访 " + profile.streak + " 天");
-    const xpPercent = Math.round((profile.levelCurrent / profile.levelNeed) * 100);
-    const xpFill = document.getElementById("xpFill");
-    if (xpFill) xpFill.style.width = xpPercent + "%";
-    setText("statCases", profile.completedCases + "/" + profile.casesTotal);
-    setText("statSpots", profile.totalSpots);
-    setText("statCombo", "x" + profile.bestCombo);
-    setText("statAlbum", profile.albumCount + "/" + profile.specimensTotal);
-    setText("railCases", profile.completedCases + "/" + profile.casesTotal);
-    setText("railSpots", profile.totalSpots);
-    setText("railCombo", "x" + profile.bestCombo);
-
-    setText("featureLabel", featured.label + " · " + featured.no);
-    setText("featureGroup", featured.group);
-    setText("featurePatient", featured.patient + " 的预约");
-    setText("featureTitle", featured.title);
-    setText("featureDesc", featured.desc);
-    setText("featureScene", featured.sceneName);
-    setText("featureCount", featured.count + " 颗 · 约 " + featured.minutes + " 分钟");
-    setText("featureReward", featured.completed ? "最佳 " + featured.bestScore : "首次 +" + featured.reward);
-
-    if (state.screen === "play") {
-      ui.deskStartLabel.textContent = "正在护理";
-    } else if (featured.completed) {
-      ui.deskStartLabel.textContent = "再次护理";
-    } else {
-      ui.deskStartLabel.textContent = "开始护理";
-    }
-    ui.deskDaily.textContent = state.daily.done ? "今日微距 · 已完成" : "今日微距";
-
-    const specimen = state.latestSpecimen;
-    const orb = document.getElementById("specimenOrb");
-    if (specimen) {
-      setText("specimenName", specimen.name);
-      setText("specimenRarity", specimen.rarityName + " · 已收录 ×" + specimen.count);
-      setText("specimenDesc", specimen.desc);
-      orb.dataset.tier = "found";
-    } else {
-      setText("specimenName", "第一位小住客还在路上");
-      setText("specimenRarity", "完成护理即可遇见");
-      setText("specimenDesc", "每局优先掉落尚未收录的图鉴，重复遇见会累加收藏次数。");
-      orb.dataset.tier = "muted";
-    }
+  function handleState(state) {
+    document.documentElement.dataset.theme = state.profile.theme || "ivory";
   }
 
   const game = window.CleaningAtelier.createGame({
@@ -161,7 +82,7 @@ async function boot() {
     haptics: vibrate,
     fresh,
     manualTime: manual,
-    onState: updateDesk
+    onState: handleState
   });
 
   window.cleanGame = game;
@@ -185,7 +106,7 @@ async function boot() {
   }
 
   function resizeCanvas() {
-    const rect = phoneScreen.getBoundingClientRect();
+    const rect = stage.getBoundingClientRect();
     const width = Math.max(280, rect.width);
     const height = Math.max(520, rect.height);
     const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
@@ -194,21 +115,28 @@ async function boot() {
     canvas.style.width = width + "px";
     canvas.style.height = height + "px";
     const insets = measureSafeInsets();
-    const mobile = window.matchMedia("(max-width: 990px)").matches;
-    game.resize(width, height, dpr, mobile ? insets.top + (insets.top ? 2 : 10) : 8, mobile ? insets.bottom + (insets.bottom ? 2 : 10) : 8);
+    const mobile = window.matchMedia("(max-width: 620px)").matches;
+    game.resize(
+      width,
+      height,
+      dpr,
+      mobile ? insets.top + (insets.top ? 2 : 8) : 8,
+      mobile ? insets.bottom + (insets.bottom ? 2 : 8) : 8
+    );
   }
 
   function pointFromEvent(event) {
     const rect = canvas.getBoundingClientRect();
     return {
-      x: ((event.clientX - rect.left) / rect.width) * (rect.width || 1),
-      y: ((event.clientY - rect.top) / rect.height) * (rect.height || 1)
+      x: ((event.clientX - rect.left) / rect.width) * rect.width,
+      y: ((event.clientY - rect.top) / rect.height) * rect.height
     };
   }
 
   let activePointer = null;
   canvas.addEventListener("pointerdown", (event) => {
     if (event.button != null && event.button !== 0) return;
+    if (activePointer != null) return;
     activePointer = event.pointerId;
     try {
       canvas.setPointerCapture(event.pointerId);
@@ -221,8 +149,14 @@ async function boot() {
   });
   canvas.addEventListener("pointermove", (event) => {
     const point = pointFromEvent(event);
-    game.pointerMove(point.x, point.y);
-    if (activePointer === event.pointerId) event.preventDefault();
+    if (activePointer === event.pointerId) {
+      game.pointerMove(point.x, point.y);
+      event.preventDefault();
+      return;
+    }
+    if (activePointer == null && event.pointerType === "mouse") {
+      game.pointerMove(point.x, point.y);
+    }
   });
   canvas.addEventListener("pointerup", (event) => {
     if (activePointer !== event.pointerId) return;
@@ -237,7 +171,8 @@ async function boot() {
     event.preventDefault();
   });
   canvas.addEventListener("pointercancel", (event) => {
-    if (activePointer === event.pointerId) activePointer = null;
+    if (activePointer !== event.pointerId) return;
+    activePointer = null;
     game.pointerCancel();
   });
   canvas.addEventListener("lostpointercapture", () => {
@@ -257,18 +192,6 @@ async function boot() {
   canvas.addEventListener("contextmenu", (event) => event.preventDefault());
   canvas.addEventListener("dragstart", (event) => event.preventDefault());
 
-  ui.navButtons.forEach((button) => {
-    button.addEventListener("click", () => game.navigate(button.dataset.nav));
-  });
-  ui.deskSound.addEventListener("click", () => game.toggleSetting("sound"));
-  ui.deskHelp.addEventListener("click", () => game.openModal("help"));
-  ui.deskStart.addEventListener("click", () => game.startFeatured());
-  ui.deskDaily.addEventListener("click", () => game.startDaily());
-  ui.brandHome.addEventListener("click", (event) => {
-    event.preventDefault();
-    game.navigate("home");
-  });
-
   let resizeQueued = false;
   function queueResize() {
     if (resizeQueued) return;
@@ -280,13 +203,13 @@ async function boot() {
   }
 
   if (typeof ResizeObserver !== "undefined") {
-    new ResizeObserver(queueResize).observe(phoneScreen);
+    new ResizeObserver(queueResize).observe(stage);
   }
   window.addEventListener("resize", queueResize);
   window.visualViewport?.addEventListener("resize", queueResize);
 
   resizeCanvas();
-  updateDesk(game.getPublicState());
+  handleState(game.getPublicState());
 
   let last = performance.now();
   let firstFrame = true;
@@ -312,7 +235,7 @@ boot().catch((error) => {
   const app = document.getElementById("app");
   if (app) {
     app.innerHTML =
-      '<div style="padding:40px;font-family:sans-serif;color:#2e2823"><h2>游戏载入遇到一点问题</h2><p>' +
+      '<div style="padding:40px;font-family:sans-serif;color:#F1EEE6;background:#171513;height:100%"><h2>游戏载入遇到一点问题</h2><p>' +
       String(error && error.message ? error.message : error) +
       "</p></div>";
   }

@@ -226,11 +226,23 @@ assert(current.view.dpr === 2, "小程序 DPR 信息未传入引擎");
 
 tapHit("home-start");
 current = state();
+assert(current.modal === "pick", "触摸开始清洁未打开选客面板");
+tapHit("pick-tab-amount");
+tapHit("pick-amount-many");
+current = state();
+assert(current.homeAmount === "many", "小程序数量切换未生效");
+tapHit("pick-start");
+current = state();
 assert(current.screen === "play" && current.modal === "tutorial", "触摸开始护理未进入首局教学");
 
+tapHit("tutorial-next");
+current = state();
+assert(current.modal === "tutorial", "第一步教学未保持打开");
+tapHit("tutorial-next");
 tapHit("tutorial-close");
 current = state();
 assert(current.modal === null && current.run && current.run.phase === 0, "触摸关闭教学失败");
+assert(current.run.total === 9, "数量倍率未应用到首局（6 颗加量应约 9 颗），实际 " + current.run.total);
 assert(harness.storageWrites.length > 0, "本地存档未写入 wx storage");
 const saved = JSON.parse(harness.storageWrites[harness.storageWrites.length - 1].value);
 assert(saved.profile.tutorialSeen === true, "存档未记录教学状态");
