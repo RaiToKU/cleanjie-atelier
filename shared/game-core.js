@@ -1288,7 +1288,7 @@
     function switchTool(tool) {
       if (!run || run.phase !== 1 || run.cleanDone) return;
       if (run.tool === tool) return;
-      if (tool === "mask" && run.maskCooldown > 0) {
+      if (tool === "mask" && run.maskCooldown > 0 && !run.mask) {
         showRunHint("导出膜还需等待 " + Math.ceil(run.maskCooldown) + " 秒", 1.8);
         sound("tick");
         return;

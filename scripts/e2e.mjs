@@ -448,6 +448,55 @@ async function run() {
       return "预约 02 已解锁，教学不重复弹出，暂停/继续/返回均可用，存档保持";
     });
 
+    await step("导出膜贴膜后切换工具仍可切回并揉开", async () => {
+      await clickHit(page, "home-zen");
+      await waitForState(page, (value) => value.modal === "zen", "自由护理选择弹层");
+      await clickHit(page, "zen-start");
+      let state = await waitForState(
+        page,
+        (value) => value.screen === "play" && value.run && value.run.mode === "zen",
+        "开始导出膜回归局"
+      );
+      await warmAllSpots(page);
+      await clickHit(page, "phase-warm-next");
+      state = await waitForState(
+        page,
+        (value) => value.run && value.run.phase === 1,
+        "进入净肤阶段"
+      );
+      const target = state.run.spots.find(
+        (spot) =>
+          spot.state === "active" &&
+          ["blackhead", "deep", "glitter"].includes(spot.type)
+      );
+      assert(target, "找不到可贴膜的角栓");
+      await clickHit(page, "tool-mask");
+      await pressAt(page, target.x, target.y, 180);
+      state = await getState(page);
+      assert(state.run.mask, "导出膜没有贴上");
+      assert(state.run.maskCooldown > 0, "导出膜未进入冷却");
+      await clickHit(page, "tool-extractor");
+      state = await getState(page);
+      assert(state.run.tool === "extractor", "未能切换到挤压器");
+      assert(state.run.mask, "切换工具不应销毁已贴好的导出膜");
+      await clickHit(page, "tool-mask");
+      state = await getState(page);
+      assert(state.run.tool === "mask", "冷却期内已有导出膜时应允许切回，实际工具为 " + state.run.tool);
+      const before = state.run.cleared;
+      await pressAt(page, target.x, target.y, 1500);
+      state = await getState(page);
+      assert(
+        state.run.cleared > before || state.run.cleanDone,
+        "切回导出膜后揉开没有带走角栓"
+      );
+      await clickHit(page, "play-back");
+      await waitForState(page, (value) => value.modal === "pause", "回归局暂停");
+      await clickHit(page, "pause-exit");
+      await waitForState(page, (value) => value.screen === "home", "退出回归局");
+      assert(desktop.errors.length === 0, "导出膜回归出现运行错误：" + desktop.errors.join(" | "));
+      return "贴膜后切到挤压器，冷却期内切回导出膜并成功揉开";
+    });
+
     await step("每日微距与自由护理（镊子、导出膜、深层角栓）", async () => {
       await clickHit(page, "home-daily");
       let state = await waitForState(
