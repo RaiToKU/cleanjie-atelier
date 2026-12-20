@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#F2EEE7" />
+    <meta
+      name="description"
+      content="澄净事务所：一间只属于你的沉浸式清洁护理事务所。热敷、净肤、修护，10 份预约与 12 枚角栓图鉴。"
+    />
+    <title>澄净事务所 · 沉浸式清洁达人</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%232E2823'/%3E%3Ccircle cx='32' cy='32' r='13' fill='none' stroke='%23F7F2EA' stroke-width='5'/%3E%3Ccircle cx='32' cy='32' r='4' fill='%23B68B4C'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar">
+        <a class="brand" href="#" aria-label="澄净事务所首页" id="brandHome">
+          <span class="brand-mark">澄</span>
+          <span class="brand-copy">
+            <strong>澄净事务所</strong>
+            <small>PORE ATELIER</small>
+          </span>
+        </a>
+
+        <nav class="mode-nav" aria-label="主导航">
+          <button type="button" data-nav="home"><i>01</i><span>今日护理</span></button>
+          <button type="button" data-nav="cases"><i>02</i><span>预约簿</span></button>
+          <button type="button" data-nav="album"><i>03</i><span>角栓图鉴</span></button>
+          <button type="button" data-nav="shop"><i>04</i><span>护肤间</span></button>
+          <button type="button" data-nav="journal"><i>05</i><span>手账</span></button>
+        </nav>
+
+        <div class="top-actions">
+          <button type="button" class="soft-button" id="deskSound">
+            <span class="sound-dot"></span>
+            <span id="deskSoundLabel">声音 · 开</span>
+          </button>
+          <button type="button" class="soft-button" id="deskHelp">玩法说明</button>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <aside class="rail left-rail" aria-label="今日概览">
+          <p class="eyebrow">PERSONAL CLEANSING STUDIO <span>个人解压版</span></p>
+          <h1>把今天，<br /><em>轻轻清空。</em></h1>
+          <p class="lead">
+            不用赶时间。热毛巾、八倍微距和一点点耐心，会把这个有点杂乱的今天，整理成干净的光。
+          </p>
+
+          <blockquote>
+            “皮肤不会说话，但它记得每一次被温柔对待。今晚，只照顾自己。”
+          </blockquote>
+
+          <section class="feature-card" aria-live="polite">
+            <div class="feature-top">
+              <span id="featureLabel">今日预约 · 01</span>
+              <span class="feature-group" id="featureGroup">入门</span>
+            </div>
+            <p class="feature-patient" id="featurePatient">阿柚 的预约</p>
+            <h2 id="featureTitle">会呼吸的小鼻翼</h2>
+            <p id="featureDesc">先从最轻的一轮开始，把闷在毛孔里的小情绪，一颗一颗请出来。</p>
+            <div class="feature-meta">
+              <span id="featureScene">鼻翼微距</span>
+              <span id="featureCount">6 颗 · 约 2 分钟</span>
+              <span id="featureReward">首次 +120</span>
+            </div>
+          </section>
+
+          <div class="rail-actions">
+            <button type="button" class="primary-button" id="deskStart">
+              <span id="deskStartLabel">开始护理</span>
+              <span aria-hidden="true">→</span>
+            </button>
+            <button type="button" class="ghost-button" id="deskDaily">今日微距</button>
+          </div>
+
+          <div class="rail-stats" aria-label="个人进度">
+            <div><b id="railCases">0/10</b><span>预约完成</span></div>
+            <div><b id="railSpots">0</b><span>清除角栓</span></div>
+            <div><b id="railCombo">x0</b><span>最高连击</span></div>
+          </div>
+        </aside>
+
+        <section class="stage-column" aria-label="游戏主画面">
+          <div class="stage-badge"><span></span>WECHAT MINI PROGRAM · CANVAS 2D · OFFLINE</div>
+          <div class="phone-frame">
+            <div class="phone-screen">
+              <canvas id="gameCanvas" aria-label="澄净事务所互动游戏画面"></canvas>
+            </div>
+          </div>
+          <div class="stage-foot">
+            <span>拖动 · 按住 · 滑动</span>
+            <span>个人离线版 / 自动存档</span>
+          </div>
+        </section>
+
+        <aside class="rail right-rail" aria-label="手账与说明">
+          <section class="info-card journal-card">
+            <div class="card-head">
+              <span>本日手账</span>
+              <b id="profileLevel">Lv.01</b>
+            </div>
+            <div class="profile-line">
+              <div class="avatar-orb" aria-hidden="true"><i></i></div>
+              <div>
+                <strong id="profileTitle">初见学徒</strong>
+                <span id="profileSubtitle">小澄 · 连续到访 1 天</span>
+              </div>
+            </div>
+            <div class="xp-track"><i id="xpFill"></i></div>
+            <div class="stat-grid">
+              <div><b id="statCases">0/10</b><span>预约</span></div>
+              <div><b id="statSpots">0</b><span>角栓</span></div>
+              <div><b id="statCombo">x0</b><span>连击</span></div>
+              <div><b id="statAlbum">0/12</b><span>图鉴</span></div>
+            </div>
+          </section>
+
+          <section class="info-card specimen-card">
+            <div class="card-head">
+              <span>最近遇见</span>
+              <button type="button" class="text-link" data-nav="album">完整图鉴 →</button>
+            </div>
+            <div class="specimen-line" id="deskSpecimen">
+              <div class="specimen-orb" id="specimenOrb"><i></i></div>
+              <div>
+                <strong id="specimenName">第一位小住客还在路上</strong>
+                <span id="specimenRarity">完成护理即可遇见</span>
+                <p id="specimenDesc">每局优先掉落尚未收录的图鉴，重复遇见会累加收藏次数。</p>
+              </div>
+            </div>
+          </section>
+
+          <section class="info-card steps-card">
+            <div class="card-head">
+              <span>护理三步</span>
+              <small>约 2–5 分钟</small>
+            </div>
+            <ol>
+              <li>
+                <i>01</i>
+                <div><strong>热敷软化</strong><span>拖动热毛巾，让角栓慢慢松动</span></div>
+              </li>
+              <li>
+                <i>02</i>
+                <div><strong>净肤清理</strong><span>微针、挤压器、镊子与导出膜</span></div>
+              </li>
+              <li>
+                <i>03</i>
+                <div><strong>水润修护</strong><span>爽肤棉与修护乳，把光留住</span></div>
+              </li>
+            </ol>
+          </section>
+
+          <section class="tip-card">
+            <span class="tip-mark">i</span>
+            <p><strong>虚构解压玩法</strong><br />请勿模仿到真实皮肤。所有进度只保存在本机。</p>
+          </section>
+        </aside>
+      </main>
+
+      <footer class="site-footer">
+        <span>澄净事务所 · 沉浸式清洁达人</span>
+        <span>10 份预约 / 4 个微距场景 / 12 枚图鉴 / 0 个打扰</span>
+      </footer>
+    </div>
+    <script type="module" src="/src/web.js"></script>
+  </body>
+</html>

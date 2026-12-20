@@ -1,0 +1,29 @@
+<view class="game-page">
+  <canvas
+    id="gameCanvas"
+    type="2d"
+    class="game-canvas"
+    disable-scroll="true"
+    catchtouchstart="onTouchStart"
+    catchtouchmove="onTouchMove"
+    catchtouchend="onTouchEnd"
+    catchtouchcancel="onTouchCancel"
+  ></canvas>
+
+  <view wx:if="{{!ready && !error}}" class="overlay">
+    <view class="loading-card">
+      <view class="brand-mark">澄</view>
+      <view class="brand-title">澄净事务所</view>
+      <view class="brand-sub">PORE ATELIER</view>
+      <view class="loading-line"><view class="loading-dot"></view></view>
+    </view>
+  </view>
+
+  <view wx:if="{{error}}" class="overlay">
+    <view class="error-card">
+      <view class="brand-title">画面暂时没有准备好</view>
+      <view class="error-text">{{error}}</view>
+      <button class="retry-button" bindtap="retryInit">重新载入</button>
+    </view>
+  </view>
+</view>

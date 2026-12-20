@@ -1,0 +1,18 @@
+{
+  "name": "cleanjie-atelier",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 5173",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 4173",
+    "sync:mp": "node scripts/sync-miniprogram.mjs",
+    "test:mp": "npm run sync:mp && node scripts/smoke-miniprogram.mjs",
+    "test:e2e": "node scripts/e2e.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.55.0",
+    "vite": "^7.0.0"
+  }
+}
