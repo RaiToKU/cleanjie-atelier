@@ -9,6 +9,172 @@
   const GRID_COLS = 7;
   const GRID_ROWS = 9;
   const DOCK_H = 186;
+  const STRAND_FILES = {
+    blackhead: "strand-blackhead.png",
+    deep: "strand-deep.png",
+    "deep-outer": "strand-deep-outer.png",
+    pimple: "strand-pimple.png",
+    whitehead: "strand-whitehead.png",
+    milia: "strand-milia.png",
+    sebum: "strand-sebum.png",
+    glitter: "strand-glitter.png",
+    hair: "strand-hair.png"
+  };
+  const STRAND_STYLE = {
+    blackhead: {
+      length: 105,
+      width: 1.34,
+      grow: 1.65,
+      curl: 0.98,
+      sway: 7,
+      wave: 2.05,
+      speed: 1.85,
+      fallback: ["#362115", "#84552a", "#c49557"],
+      skin: [
+        "rgba(255,228,202,0.86)",
+        "rgba(220,161,126,0.68)",
+        "rgba(92,45,28,0.34)",
+        "rgba(56,27,18,0.8)",
+        "rgba(255,219,190,0.5)"
+      ]
+    },
+    deep: {
+      length: 118,
+      width: 1.42,
+      grow: 1.9,
+      curl: 0.85,
+      sway: 8,
+      wave: 1.95,
+      speed: 1.75,
+      fallback: ["#3f2d1e", "#b49d72", "#dfcfa8"],
+      skin: [
+        "rgba(255,224,196,0.88)",
+        "rgba(214,151,116,0.7)",
+        "rgba(90,42,26,0.36)",
+        "rgba(54,26,17,0.82)",
+        "rgba(255,214,182,0.52)"
+      ]
+    },
+    "deep-outer": {
+      length: 66,
+      width: 1.36,
+      grow: 1.15,
+      curl: 0.72,
+      sway: 5,
+      wave: 1.7,
+      speed: 1.8,
+      fallback: ["#35271c", "#6a5540", "#a38d6c"],
+      skin: [
+        "rgba(255,222,194,0.84)",
+        "rgba(208,146,113,0.68)",
+        "rgba(86,40,25,0.36)",
+        "rgba(50,24,16,0.84)",
+        "rgba(255,208,176,0.45)"
+      ]
+    },
+    pimple: {
+      length: 118,
+      width: 1.52,
+      grow: 1.9,
+      curl: 0.62,
+      sway: 8.5,
+      wave: 2.0,
+      speed: 1.7,
+      fallback: ["#f1d394", "#e4ac8e", "#b4474b"],
+      skin: [
+        "rgba(255,205,176,0.92)",
+        "rgba(211,106,84,0.78)",
+        "rgba(120,39,31,0.42)",
+        "rgba(76,25,21,0.86)",
+        "rgba(255,175,146,0.58)"
+      ]
+    },
+    whitehead: {
+      length: 96,
+      width: 1.3,
+      grow: 1.5,
+      curl: 0.58,
+      sway: 6,
+      wave: 1.8,
+      speed: 1.7,
+      fallback: ["#f1e2c4", "#e2cea8", "#cbb28a"],
+      skin: [
+        "rgba(255,229,204,0.88)",
+        "rgba(222,165,130,0.68)",
+        "rgba(96,48,30,0.34)",
+        "rgba(62,30,20,0.8)",
+        "rgba(255,222,194,0.52)"
+      ]
+    },
+    milia: {
+      length: 88,
+      width: 1.24,
+      grow: 1.42,
+      curl: 0.48,
+      sway: 5,
+      wave: 1.6,
+      speed: 1.65,
+      fallback: ["#f3e7cf", "#e0cfab", "#c2aa80"],
+      skin: [
+        "rgba(255,230,206,0.88)",
+        "rgba(224,169,136,0.68)",
+        "rgba(98,50,32,0.32)",
+        "rgba(64,32,22,0.78)",
+        "rgba(255,224,198,0.52)"
+      ]
+    },
+    sebum: {
+      length: 106,
+      width: 1.3,
+      grow: 1.62,
+      curl: 1.0,
+      sway: 8,
+      wave: 2.25,
+      speed: 1.95,
+      fallback: ["#d2962e", "#e2ad42", "#f0d078"],
+      skin: [
+        "rgba(255,230,198,0.88)",
+        "rgba(226,173,128,0.68)",
+        "rgba(100,54,28,0.34)",
+        "rgba(72,38,18,0.78)",
+        "rgba(255,229,178,0.55)"
+      ]
+    },
+    glitter: {
+      length: 102,
+      width: 1.34,
+      grow: 1.62,
+      curl: 0.95,
+      sway: 7.5,
+      wave: 2.1,
+      speed: 1.85,
+      fallback: ["#8b5319", "#c58a2a", "#ebc15b"],
+      skin: [
+        "rgba(255,228,194,0.88)",
+        "rgba(222,166,112,0.68)",
+        "rgba(96,48,24,0.34)",
+        "rgba(64,32,14,0.8)",
+        "rgba(255,224,164,0.55)"
+      ]
+    },
+    hair: {
+      length: 132,
+      width: 1.02,
+      grow: 1.68,
+      curl: 0.72,
+      sway: 10,
+      wave: 1.9,
+      speed: 1.55,
+      fallback: ["#1f140f", "#352419", "#553c2b"],
+      skin: [
+        "rgba(255,226,200,0.86)",
+        "rgba(220,161,128,0.68)",
+        "rgba(90,44,28,0.34)",
+        "rgba(54,26,18,0.82)",
+        "rgba(255,216,188,0.5)"
+      ]
+    }
+  };
 
   function clamp(value, min, max) {
     return Math.max(min, Math.min(max, value));
@@ -26,6 +192,11 @@
   function easeInOutQuad(t) {
     const v = clamp(t, 0, 1);
     return v < 0.5 ? 2 * v * v : 1 - Math.pow(-2 * v + 2, 2) / 2;
+  }
+
+  function smoothstep(a, b, x) {
+    const t = clamp((x - a) / Math.max(1e-6, b - a), 0, 1);
+    return t * t * (3 - 2 * t);
   }
 
   function hashString(text) {
@@ -381,6 +552,17 @@
         };
         img.src = assetBase + C.SCENES[sceneKey].file;
       });
+      Object.keys(STRAND_FILES).forEach(function (strandKey) {
+        const img = imageFactory();
+        images["fx-" + strandKey] = img;
+        img.onload = function () {
+          stateDirty = true;
+        };
+        img.onerror = function () {
+          stateDirty = true;
+        };
+        img.src = assetBase + STRAND_FILES[strandKey];
+      });
     }
 
     function showToast(text, seconds) {
@@ -651,6 +833,7 @@
         hand: { active: false, targetId: null, mode: "", startX: 0, startY: 0, rubbing: false },
         hint: { text: "", life: 0, max: 1, tone: "normal" },
         particles: [],
+        extrusions: [],
         floaters: [],
         warmZones: [],
         trail: [],
@@ -1271,19 +1454,8 @@
       if (run.suction >= 1) {
         run.suction = 0;
         run.suctionTarget = null;
-        if (spot.layers > 1) {
-          spot.layers -= 1;
-          spot.pull = 0;
-          run.score += 35;
-          addFloater(spot.x, spot.y - 20, "外层吸出 +35", theme().gold);
-          spawnSparkle(spot.x, spot.y, "#F0C98D", 5);
-          sound("pop", 0.82);
-          haptic("light");
-          showRunHint("外层吸出来了，再吸一次", 2);
-        } else {
-          run.hand.active = false;
-          extractSpot(spot, "suction");
-        }
+        run.hand.active = false;
+        extractSpot(spot, "suction");
       }
     }
 
@@ -1407,11 +1579,88 @@
     }
 
     function extractSpot(spot, source, options) {
-      if (!run || !spot || spot.state !== "active") return;
+      if (!run || !spot) return;
+      if (spot.state !== "active" && spot.state !== "extruding") return;
+      const config = options || {};
+      const canStrand =
+        !config.batch &&
+        !config.fromExtrusion &&
+        (source === "extractor" || source === "tweezers" || source === "suction") &&
+        !!STRAND_STYLE[spot.type];
+      if (canStrand) {
+        if (spot.layers > 1) {
+          spot.layers -= 1;
+          beginExtrusion(spot, source, { layerPass: true, texture: "deep-outer" });
+          addFloater(spot.x, spot.y - 15, "外层正在带出", theme().gold, 0.86);
+          sound("stretch", 0.8);
+          haptic("light");
+          stateDirty = true;
+          return;
+        }
+        beginExtrusion(spot, source, {});
+        sound("stretch", 0.95);
+        haptic("light");
+        stateDirty = true;
+        return;
+      }
+      finalizeSpot(spot, source, config);
+    }
+
+    function beginExtrusion(spot, source, options) {
+      if (!run || !spot) return null;
+      const config = options || {};
+      const texture = config.texture || spot.type;
+      const style = STRAND_STYLE[texture] || STRAND_STYLE[spot.type] || STRAND_STYLE.blackhead;
+      const layerPass = !!config.layerPass;
+      let dirX = (run.rng() - 0.5) * 0.46;
+      if (source === "suction") dirX = clamp((hand.x - spot.x) / 72, -0.7, 0.7);
+      else if (source === "tweezers") dirX = clamp((hand.x - spot.x) / 96, -0.4, 0.4);
+      const extrusion = {
+        id: "ext-" + spot.id + "-" + Math.floor(run.rng() * 100000),
+        spotId: spot.id,
+        type: spot.type,
+        texture: texture,
+        source: source,
+        age: 0,
+        growDuration: layerPass ? 1.15 : style.grow,
+        holdDuration: 0.16,
+        releaseDuration: 0.42,
+        baseLength: layerPass ? 68 : style.length,
+        width: layerPass ? style.width * 1.06 : style.width,
+        curl: style.curl * (source === "tweezers" ? 0.62 : source === "suction" ? 0.78 : 1),
+        sway: style.sway,
+        wave: style.wave,
+        speed: style.speed,
+        fallback: style.fallback,
+        skin: style.skin,
+        dirX: dirX,
+        phase: (spot.variant % 1000) * 0.01,
+        layerPass: layerPass,
+        finalized: false,
+        releaseAge: 0,
+        releaseDir: run.rng() > 0.5 ? 1 : -1
+      };
+      spot.state = "extruding";
+      spot.pull = 0;
+      spot.pulse = 1;
+      if (run.hint.life > 0.2) run.hint.life = 0.2;
+      run.extrusions.push(extrusion);
+      if (run.extrusions.length > 12) {
+        const finishedIndex = run.extrusions.findIndex(function (item) {
+          return item.finalized;
+        });
+        if (finishedIndex >= 0) run.extrusions.splice(finishedIndex, 1);
+      }
+      return extrusion;
+    }
+
+    function finalizeSpot(spot, source, options) {
+      if (!run || !spot || spot.state === "removed") return;
       const config = options || {};
       spot.state = "removed";
       spot.removedAt = run.elapsed;
       spot.removedSource = source;
+      spot.removedByStrand = !!config.fromExtrusion;
       spot.masked = false;
       spot.pull = 0;
       spot.pulse = 1;
@@ -1450,7 +1699,7 @@
       if (run.combo >= 3) {
         addFloater(spot.x, spot.y - 40, "x" + run.combo + " 连击", theme().accent, 0.86);
       }
-      spawnExtraction(spot, source);
+      spawnExtraction(spot, source, config);
       if (!config.batch) {
         const popPower = clamp(0.75 + run.combo * 0.05, 0.8, 1.3);
         let soundName = "pop";
@@ -1468,7 +1717,36 @@
       stateDirty = true;
     }
 
-    function spawnExtraction(spot, source) {
+    function spawnExtraction(spot, source, options) {
+      const config = options || {};
+      if (config.fromExtrusion) {
+        const palette =
+          spot.type === "pimple"
+            ? ["#F3D9A2", "#C7635B", "#F8E7C0"]
+            : spot.type === "sebum" || spot.type === "glitter"
+              ? ["#E5B54B", "#F5D580", "#C9902A"]
+              : spot.type === "hair"
+                ? ["#2B1E16", "#463225"]
+                : spot.type === "whitehead" || spot.type === "milia"
+                  ? ["#F4E7CC", "#E3D0AC"]
+                  : ["#A36E3C", "#C89858", "#6F4826"];
+        for (let i = 0; i < 3; i += 1) {
+          spawnParticle({
+            x: spot.x + (run.rng() - 0.5) * 8,
+            y: spot.y - 1 + (run.rng() - 0.5) * 3,
+            vx: (run.rng() - 0.5) * 28,
+            vy: -16 - run.rng() * 22,
+            gravity: 120,
+            life: 0.38 + run.rng() * 0.24,
+            size: 1.8 + run.rng() * 2.2,
+            color: palette[i % palette.length],
+            shape: "drop",
+            alpha: 0.82,
+            vr: (run.rng() - 0.5) * 5
+          });
+        }
+        return;
+      }
       if (spot.type === "hair") {
         for (let i = 0; i < 4; i += 1) {
           spawnParticle({
@@ -1817,6 +2095,7 @@
       run.spots.forEach(function (spot) {
         if (spot.pulse > 0) spot.pulse = Math.max(0, spot.pulse - dt * 2.6);
       });
+      updateExtrusions(dt);
 
       if (run.phase === 0 && hand.down && run.hand.active) {
         warmAt(hand.x, hand.y, dt);
@@ -1842,18 +2121,8 @@
               if (run.pressure >= 1) {
                 run.pressure = 0;
                 run.pressureTarget = null;
-                if (spot.layers > 1) {
-                  spot.layers -= 1;
-                  run.score += 35;
-                  addFloater(spot.x, spot.y - 20, "外层出来了 +35", theme().gold);
-                  spawnSparkle(spot.x, spot.y, "#F0C98D", 4);
-                  sound("pop", 0.8);
-                  haptic("light");
-                  showRunHint("还有一层，再按住一次", 2);
-                } else {
-                  run.hand.active = false;
-                  extractSpot(spot, "extractor");
-                }
+                run.hand.active = false;
+                extractSpot(spot, "extractor");
               }
             }
           }
@@ -1920,6 +2189,43 @@
         particle.x += particle.vx * dt;
         particle.y += particle.vy * dt;
         particle.rot += particle.vr * dt;
+      }
+    }
+
+    function updateExtrusions(dt) {
+      if (!run || !run.extrusions || !run.extrusions.length) return;
+      for (let i = run.extrusions.length - 1; i >= 0; i -= 1) {
+        const ex = run.extrusions[i];
+        ex.age += dt;
+        if (!ex.finalized) {
+          if (ex.age < ex.growDuration + ex.holdDuration) continue;
+          ex.finalized = true;
+          ex.releaseAge = 0;
+          const spot = run.spots.find(function (item) { return item.id === ex.spotId; });
+          if (ex.layerPass) {
+            if (spot && spot.state === "extruding") {
+              spot.state = "active";
+              spot.pulse = 1;
+              run.score += 35;
+              addFloater(
+                spot.x,
+                spot.y - 20,
+                ex.source === "suction" ? "外层吸出 +35" : "外层出来了 +35",
+                theme().gold
+              );
+              sound("pop", 0.8);
+              haptic("light");
+              showRunHint("还有一层，再按住一次", 2);
+              spawnExtraction(spot, ex.source, { fromExtrusion: true });
+              stateDirty = true;
+            }
+          } else if (spot && spot.state === "extruding") {
+            finalizeSpot(spot, ex.source, { fromExtrusion: true });
+          }
+        } else {
+          ex.releaseAge += dt;
+          if (ex.releaseAge >= ex.releaseDuration) run.extrusions.splice(i, 1);
+        }
       }
     }
 
@@ -4305,7 +4611,14 @@
           ctx.arc(0, 0, r * 0.42, Math.PI * 0.15, Math.PI * 0.85);
           ctx.stroke();
         }
-        if (age < 1.15) {
+        if (spot.removedByStrand && age < 0.8) {
+          const p = clamp(age / 0.8, 0, 1);
+          ctx.fillStyle = "rgba(255,248,236," + (0.46 * (1 - p)).toFixed(3) + ")";
+          ctx.beginPath();
+          ctx.arc(-r * 0.22, -r * 0.2, 1.7 * u, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        if (age < 1.15 && !spot.removedByStrand) {
           const p = age / 1.15;
           ctx.strokeStyle = "rgba(255,247,228," + (0.55 * (1 - p)).toFixed(3) + ")";
           ctx.lineWidth = 1.8 * u;
@@ -4321,12 +4634,22 @@
       const u = view.u;
       const r = spot.r * u;
       const info = spot.info;
+      const isExtruding = spot.state === "extruding";
+      let squeeze = 0;
+      if (isExtruding && run.extrusions) {
+        const extrusion = run.extrusions.find(function (item) { return item.spotId === spot.id; });
+        if (extrusion) squeeze = clamp(extrusion.age / extrusion.growDuration, 0, 1);
+      }
       const isPulling = spot.pull > 0 && (run.hand.targetId === spot.id || run.suctionTarget === spot.id);
       const isSuction = run.suctionTarget === spot.id;
       const angle = ((spot.variant % 100) - 50) * 0.004;
 
       ctx.save();
       ctx.translate(spot.x, spot.y);
+      if (isExtruding) {
+        const shrink = 1 - squeeze * 0.24;
+        ctx.scale(shrink, shrink * (1 - squeeze * 0.08));
+      }
 
       if (spot.soft > 0.08) {
         const warm = ctx.createRadialGradient(0, 0, r * 0.4, 0, 0, r * 2.6);
@@ -4617,7 +4940,7 @@
         }
       }
 
-      if (isSuction) {
+      if (isSuction && !isExtruding) {
         const power = run.suction || 0;
         const ringR = r + (16 - power * 8) * u;
         ctx.save();
@@ -4650,7 +4973,7 @@
         }
       }
 
-      if (run.pressureTarget === spot.id) {
+      if (run.pressureTarget === spot.id && !isExtruding) {
         const radius = (r + 11 * u) * lerp(1.16, 0.9, run.pressure);
         ctx.strokeStyle = "rgba(46,40,35,0.18)";
         ctx.lineWidth = 5.5 * u;
@@ -4666,7 +4989,7 @@
         ctx.beginPath();
         ctx.arc(Math.cos(-Math.PI / 2 + Math.PI * 2 * run.pressure) * radius, Math.sin(-Math.PI / 2 + Math.PI * 2 * run.pressure) * radius, 2.5 * u, 0, Math.PI * 2);
         ctx.fill();
-      } else if (spot.pulse > 0.05) {
+      } else if (spot.pulse > 0.05 && !isExtruding) {
         ctx.strokeStyle = "rgba(255,246,228," + (0.48 * spot.pulse).toFixed(3) + ")";
         ctx.lineWidth = 1.5 * u;
         ctx.beginPath();
@@ -4674,6 +4997,372 @@
         ctx.stroke();
       }
       ctx.restore();
+    }
+
+    function imageReady(img) {
+      return !!img && img.complete !== false && (img.naturalWidth || img.width || 0) > 0;
+    }
+
+    function buildStrandSpine(extrusion, length, progress, release, lean) {
+      const segments = 44;
+      const phase = extrusion.phase || 0;
+      const waveAmp = (extrusion.sway || 6) / 125;
+      const waveGate = 0.4 + 0.6 * Math.sin(Math.PI * clamp(progress * 1.08, 0, 1));
+      const curlAmount = (extrusion.curl || 0.8) * (0.86 + 0.14 * Math.sin(time * 1.16 + phase));
+      const totalLength = length * (release > 0 ? 1 + 0.07 * Math.sin(release * Math.PI) : 1);
+      const step = totalLength / segments;
+      const points = [];
+      let x = 0;
+      let y = 0;
+      for (let i = 0; i <= segments; i += 1) {
+        const s = i / segments;
+        const vibration = Math.sin(
+          time * (extrusion.speed || 1.8) + phase + s * (extrusion.wave || 2) * Math.PI
+        );
+        const whip =
+          release > 0 ? Math.sin(release * Math.PI * 1.35 - s * 2.2) * 0.2 * release : 0;
+        const angle =
+          -Math.PI / 2 +
+          (extrusion.dirX || 0) * (0.38 + 0.55 * s) +
+          curlAmount * Math.pow(s, 1.5) +
+          vibration * waveAmp * (0.32 + 0.68 * s) * waveGate +
+          whip * s;
+        if (i > 0) {
+          x += Math.cos(angle) * step;
+          y += Math.sin(angle) * step;
+        }
+        points.push({ x: x, y: y, angle: angle, s: s });
+      }
+      if (lean) {
+        const cosLean = Math.cos(lean);
+        const sinLean = Math.sin(lean);
+        points.forEach(function (point) {
+          const rotatedX = point.x * cosLean - point.y * sinLean;
+          const rotatedY = point.x * sinLean + point.y * cosLean;
+          point.x = rotatedX;
+          point.y = rotatedY;
+          point.angle += lean;
+        });
+      }
+      return points;
+    }
+
+    function drawSqueezeTent(spot, extrusion, progress, release) {
+      const u = view.u;
+      const r = spot.r * u;
+      const skin = extrusion.skin || STRAND_STYLE.blackhead.skin;
+      const fade = release > 0 ? clamp(1 - release / 0.55, 0, 1) : 1;
+      if (fade <= 0.01) return;
+      const tension = clamp(progress / 0.18, 0, 1) * (release > 0 ? 1 - release : 1);
+      ctx.save();
+      ctx.translate(spot.x + Math.sin(time * 7.2 + extrusion.phase) * 0.6 * tension, spot.y);
+
+      const shadow = ctx.createRadialGradient(0, r * 0.16, r * 0.12, 0, r * 0.24, r * 1.42);
+      shadow.addColorStop(0, "rgba(52,22,13,0.26)");
+      shadow.addColorStop(0.55, "rgba(52,22,13,0.1)");
+      shadow.addColorStop(1, "rgba(52,22,13,0)");
+      ctx.globalAlpha = 0.78 * fade;
+      ctx.fillStyle = shadow;
+      ctx.beginPath();
+      ctx.ellipse(0, r * 0.26, r * 1.42, r * 0.86, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (spot.type === "pimple") {
+        const hot = ctx.createRadialGradient(0, r * 0.05, r * 0.12, 0, r * 0.1, r * 1.55);
+        hot.addColorStop(0, "rgba(146,40,32," + (0.24 * fade).toFixed(3) + ")");
+        hot.addColorStop(0.6, "rgba(180,64,52," + (0.1 * fade).toFixed(3) + ")");
+        hot.addColorStop(1, "rgba(180,64,52,0)");
+        ctx.fillStyle = hot;
+        ctx.beginPath();
+        ctx.ellipse(0, r * 0.08, r * 1.42, r * 0.98, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        return;
+      }
+
+      const scale = spot.type === "hair" ? 0.62 : 1;
+      const tentH = r * (0.22 + tension * 0.62) * scale;
+      ctx.globalAlpha = 0.64 * fade;
+      const grad = ctx.createLinearGradient(-r, -tentH, r, r * 0.55);
+      grad.addColorStop(0, skin[0]);
+      grad.addColorStop(0.46, skin[1]);
+      grad.addColorStop(1, "rgba(150,78,52,0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.86 * scale, r * 0.28);
+      ctx.bezierCurveTo(-r * 0.8 * scale, -tentH * 0.35, -r * 0.46 * scale, -tentH * 0.72, -r * 0.18 * scale, -tentH);
+      ctx.quadraticCurveTo(0, -tentH - r * 0.2, r * 0.18 * scale, -tentH);
+      ctx.bezierCurveTo(r * 0.46 * scale, -tentH * 0.72, r * 0.8 * scale, -tentH * 0.35, r * 0.86 * scale, r * 0.28);
+      ctx.quadraticCurveTo(0, r * 0.72, -r * 0.86 * scale, r * 0.28);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = skin[0];
+      ctx.globalAlpha = 0.42 * fade;
+      ctx.lineWidth = 1.3 * u;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.3 * scale, -tentH * 0.58);
+      ctx.quadraticCurveTo(-r * 0.56 * scale, r * 0.02, -r * 0.5 * scale, r * 0.3);
+      ctx.stroke();
+
+      ctx.globalAlpha = 0.38 * fade;
+      ctx.strokeStyle = skin[2];
+      ctx.lineWidth = 1.05 * u;
+      for (let side = -1; side <= 1; side += 2) {
+        ctx.beginPath();
+        ctx.moveTo(side * r * 1.02, r * 0.06);
+        ctx.quadraticCurveTo(side * r * 1.26, r * 0.28, side * r * 1.12, r * 0.58);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    function drawStrandJunction(spot, extrusion, fade) {
+      if (fade <= 0.01) return;
+      const u = view.u;
+      const r = spot.r * u;
+      const skin = extrusion.skin || STRAND_STYLE.blackhead.skin;
+      ctx.save();
+      ctx.translate(spot.x, spot.y);
+      ctx.globalAlpha = fade;
+      ctx.fillStyle = skin[3];
+      ctx.globalAlpha = 0.42 * fade;
+      ctx.beginPath();
+      ctx.ellipse(0, r * 0.04, r * 0.36, r * 0.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = skin[4];
+      ctx.globalAlpha = 0.4 * fade;
+      ctx.lineWidth = 1.15 * u;
+      ctx.beginPath();
+      ctx.arc(-r * 0.04, r * 0.04, r * 0.55, Math.PI * 1.04, Math.PI * 1.72);
+      ctx.stroke();
+      if (spot.type === "pimple") {
+        ctx.globalAlpha = 0.42 * fade;
+        ctx.strokeStyle = "rgba(167,52,44,0.8)";
+        ctx.lineWidth = 1.5 * u;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.48, Math.PI * 0.16, Math.PI * 0.84);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    function drawStrandFallback(extrusion, points, fullLength, grow) {
+      const count = points.length;
+      const baseWidth = fullLength * 0.058 * extrusion.width;
+      const left = [];
+      const right = [];
+      for (let i = 0; i < count; i += 1) {
+        const s = points[i].s;
+        let width = baseWidth * (0.38 + 0.62 * smoothstep(0, 0.55, s));
+        width += baseWidth * 0.8 * Math.exp(-Math.pow((s - 0.86) / 0.12, 2));
+        if (s > 0.95) {
+          width *= Math.max(0.1, Math.sqrt(Math.max(0, 1 - Math.pow((s - 0.95) / 0.05, 2))));
+        }
+        const normalAngle = points[i].angle + Math.PI / 2;
+        const nx = Math.cos(normalAngle);
+        const ny = Math.sin(normalAngle);
+        left.push({ x: points[i].x - nx * width, y: points[i].y - ny * width });
+        right.push({ x: points[i].x + nx * width, y: points[i].y + ny * width });
+      }
+      ctx.beginPath();
+      ctx.moveTo(left[0].x, left[0].y);
+      for (let i = 1; i < count; i += 1) ctx.lineTo(left[i].x, left[i].y);
+      for (let i = count - 1; i >= 0; i -= 1) ctx.lineTo(right[i].x, right[i].y);
+      ctx.closePath();
+      const gradient = ctx.createLinearGradient(0, 0, 0, -fullLength * grow);
+      gradient.addColorStop(0, extrusion.fallback[2]);
+      gradient.addColorStop(0.55, extrusion.fallback[1]);
+      gradient.addColorStop(1, extrusion.fallback[0]);
+      ctx.fillStyle = gradient;
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255,247,228,0.5)";
+      ctx.lineWidth = Math.max(1, baseWidth * 0.32);
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      const from = Math.floor(count * 0.32);
+      for (let i = from; i < count - 2; i += 1) {
+        const px = points[i].x + (left[i].x - points[i].x) * 0.46;
+        const py = points[i].y + (left[i].y - points[i].y) * 0.46;
+        if (i === from) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+
+    function drawStrandRibbon(img, extrusion, points, fullLength, grow) {
+      const texH = img.naturalHeight || img.height || 640;
+      const texW = img.naturalWidth || img.width || 160;
+      const top = texH * 0.014;
+      const bottom = texH * 0.986;
+      const contentH = bottom - top;
+      const visibleH = contentH * clamp(grow, 0, 1);
+      if (visibleH < 2) return;
+      const destW = texW * (fullLength / contentH) * extrusion.width;
+      const segments = points.length - 1;
+      const destStep = (fullLength * grow) / segments;
+      const bandHeight = visibleH / segments;
+      for (let i = 0; i < points.length; i += 1) {
+        const s = i / segments;
+        const sourceY = top + (1 - Math.min(1, s + 0.5 / segments)) * visibleH;
+        const srcH = Math.max(0.7, bandHeight);
+        const angle = i === 0 ? points[i].angle : (points[i].angle + points[i - 1].angle) / 2;
+        ctx.save();
+        ctx.translate(points[i].x, points[i].y);
+        ctx.rotate(angle + Math.PI / 2);
+        ctx.drawImage(
+          img,
+          0,
+          clamp(sourceY, top, Math.max(top, bottom - srcH - 0.5)),
+          texW,
+          srcH + 0.5,
+          -destW / 2,
+          -destStep * 0.56,
+          destW,
+          destStep * 1.12
+        );
+        ctx.restore();
+      }
+    }
+
+    function drawStrandGlints(extrusion, points, fullLength, grow) {
+      if (grow < 0.42) return;
+      const u = view.u;
+      const isGlitter = extrusion.type === "glitter" || extrusion.texture === "glitter";
+      const wetTypes = isGlitter || extrusion.type === "pimple" || extrusion.type === "sebum";
+      if (!wetTypes) return;
+      const count = points.length - 1;
+      if (isGlitter) {
+        for (let k = 0; k < 2; k += 1) {
+          const s = k === 0 ? 0.56 : 0.82;
+          const point = points[Math.floor(s * count)];
+          const twinkle = Math.pow(0.5 + 0.5 * Math.sin(time * 3.2 + extrusion.phase + k * 2.1), 3);
+          const nx = Math.cos(point.angle + Math.PI / 2);
+          const ny = Math.sin(point.angle + Math.PI / 2);
+          const ox = point.x - nx * fullLength * 0.025;
+          const oy = point.y - ny * fullLength * 0.025;
+          const size = (1.5 + twinkle * 2.4) * u;
+          starPath(ctx, ox, oy, size, size * 0.26, 4, time * 0.5 + k);
+          ctx.fillStyle = "rgba(255,241,184," + (0.72 * twinkle * grow).toFixed(3) + ")";
+          ctx.fill();
+        }
+        return;
+      }
+      const point = points[Math.floor(0.82 * count)];
+      const nx = Math.cos(point.angle + Math.PI / 2);
+      const ny = Math.sin(point.angle + Math.PI / 2);
+      const ox = point.x - nx * fullLength * 0.018;
+      const oy = point.y - ny * fullLength * 0.018;
+      const pulse = 0.55 + 0.35 * Math.sin(time * 3.6 + extrusion.phase);
+      ctx.fillStyle = "rgba(255,250,236," + (0.55 * pulse * grow).toFixed(3) + ")";
+      ctx.beginPath();
+      ctx.ellipse(ox, oy, Math.max(1.1, 1.7 * u), Math.max(2.2, 3.2 * u), point.angle + Math.PI / 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    function drawExtrusions() {
+      if (!run || !run.extrusions || !run.extrusions.length) return;
+      const u = view.u;
+      const stage = stageRect();
+      run.extrusions.forEach(function (extrusion) {
+        const spot = run.spots.find(function (item) { return item.id === extrusion.spotId; });
+        if (!spot) return;
+        const progress = clamp(extrusion.age / extrusion.growDuration, 0, 1);
+        const grow = Math.pow(progress, 0.82);
+        const release = extrusion.finalized
+          ? clamp(extrusion.releaseAge / extrusion.releaseDuration, 0, 1)
+          : 0;
+        const fullLength = extrusion.baseLength * u;
+        const baseX = spot.x;
+        const baseY = spot.y - 2 * u;
+        const style = STRAND_STYLE[extrusion.texture] || STRAND_STYLE[extrusion.type] || STRAND_STYLE.blackhead;
+
+        drawSqueezeTent(spot, extrusion, progress, release);
+        const rawLength = fullLength * grow;
+        const headroom = Math.max(36 * u, baseY - (stage.y + 18 * u));
+        const sidePos = Math.max(26 * u, view.w - 16 * u - baseX);
+        const sideNeg = Math.max(26 * u, baseX - 16 * u);
+        let leanDir = (extrusion.dirX || 0) >= 0 ? 1 : -1;
+        let sideRoom = leanDir > 0 ? sidePos : sideNeg;
+        if (sideRoom < 56 * u) {
+          leanDir = -leanDir;
+          sideRoom = leanDir > 0 ? sidePos : sideNeg;
+        }
+        const maxFit = Math.sqrt(headroom * headroom + sideRoom * sideRoom);
+        const fitScale = rawLength > 0 ? Math.min(1, (maxFit * 0.92) / rawLength) : 1;
+        const effectiveGrow = grow * fitScale;
+        const length = fullLength * effectiveGrow;
+        if (length < 1.2) return;
+        let lean = 0;
+        if (length > headroom) {
+          lean = leanDir * Math.min(1.25, Math.acos(clamp((headroom * 0.88) / length, 0.1, 1)));
+        }
+
+        const releaseEase = 1 - Math.pow(1 - release, 3);
+        const lift = releaseEase * Math.min(44 * u, Math.max(18 * u, headroom * 0.55));
+        const drift =
+          ((extrusion.releaseDir || 1) * 18 + (extrusion.dirX || 0) * 16) * u * releaseEase;
+        const releaseRot =
+          release > 0
+            ? (extrusion.releaseDir || 1) *
+                (0.22 + 0.12 * Math.abs(extrusion.dirX || 0)) *
+                Math.sin(release * Math.PI * 0.92) +
+              (extrusion.dirX || 0) * 0.3 * releaseEase
+            : 0;
+        const alpha = release > 0 ? clamp(1 - Math.pow(release, 2.6), 0, 1) : 1;
+        const points = buildStrandSpine(extrusion, length, progress, release, lean);
+
+        ctx.save();
+        ctx.translate(baseX + drift + 2 * u, baseY - lift + 3 * u);
+        ctx.rotate(releaseRot);
+        ctx.globalAlpha = 0.2 * alpha;
+        ctx.strokeStyle = spot.type === "pimple" ? "#61281f" : "#35200f";
+        ctx.lineWidth = Math.max(2.5, length * 0.06 * extrusion.width);
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        for (let i = 1; i < points.length; i += 1) {
+          if (i === 1) ctx.moveTo(points[i].x, points[i].y);
+          else ctx.lineTo(points[i].x, points[i].y);
+        }
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.save();
+        ctx.translate(baseX + drift, baseY - lift);
+        ctx.rotate(releaseRot);
+        ctx.globalAlpha = alpha;
+        const strandImage = images["fx-" + extrusion.texture];
+        if (imageReady(strandImage)) {
+          drawStrandRibbon(strandImage, extrusion, points, fullLength, effectiveGrow);
+        } else {
+          drawStrandFallback(extrusion, points, fullLength, effectiveGrow);
+        }
+        drawStrandGlints(extrusion, points, fullLength, effectiveGrow);
+        ctx.restore();
+
+        if (release < 0.28) drawStrandJunction(spot, extrusion, 1 - release / 0.28);
+
+        if (release > 0 && release < 0.42) {
+          const threadAlpha = 1 - release / 0.42;
+          ctx.save();
+          ctx.globalAlpha = 1;
+          ctx.strokeStyle = rgba(style.fallback[1], 0.6 * threadAlpha);
+          ctx.lineWidth = Math.max(0.6, 2.1 * u * threadAlpha);
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.moveTo(baseX, baseY);
+          ctx.quadraticCurveTo(
+            baseX + drift * 0.35 + 4 * u,
+            baseY - lift * 0.5,
+            baseX + drift,
+            baseY - lift
+          );
+          ctx.stroke();
+          ctx.restore();
+        }
+      });
     }
 
     function drawMaskOverlay() {
@@ -5041,6 +5730,12 @@
 
     function drawToolCursor() {
       if (!run || ui.modal || !hand.seen) return;
+      if (
+        run.extrusions &&
+        run.extrusions.some(function (extrusion) { return !extrusion.finalized; })
+      ) {
+        return;
+      }
       const stage = stageRect();
       const u = view.u;
       const x = hand.x;
@@ -5695,8 +6390,14 @@
       drawWarmZones();
       drawRemovedPores();
       run.spots.forEach(function (spot) {
-        if (spot.state === "active" && !(run.mask && spot.masked)) drawActiveSpot(spot);
+        if (
+          (spot.state === "active" || spot.state === "extruding") &&
+          !(run.mask && spot.masked)
+        ) {
+          drawActiveSpot(spot);
+        }
       });
+      drawExtrusions();
       drawMaskOverlay();
       drawPeelFlash();
       drawCareGlow();
@@ -6968,6 +7669,7 @@
               type: spot.type,
               state: spot.state,
               removedSource: spot.removedSource || "",
+              removedByStrand: !!spot.removedByStrand,
               x: Math.round(spot.x * 10) / 10,
               y: Math.round(spot.y * 10) / 10,
               soft: Math.round(spot.soft * 100) / 100,
@@ -6976,6 +7678,20 @@
               masked: spot.masked,
               pull: Math.round(spot.pull * 100) / 100,
               hitRadius: Math.round(39 * view.u * 10) / 10
+            };
+          }),
+          extrusions: (run.extrusions || []).map(function (extrusion) {
+            return {
+              id: extrusion.id,
+              spotId: extrusion.spotId,
+              type: extrusion.type,
+              texture: extrusion.texture,
+              source: extrusion.source,
+              layerPass: extrusion.layerPass,
+              age: Math.round(extrusion.age * 100) / 100,
+              growDuration: extrusion.growDuration,
+              progress: Math.round(clamp(extrusion.age / extrusion.growDuration, 0, 1) * 100) / 100,
+              finalized: extrusion.finalized
             };
           })
         };

@@ -94,10 +94,30 @@
       } else if (name === "squish") {
         tone(now, 0.11, 260, 170, "sine", 0.034);
         noise(now, 0.08, 0.016, 550);
+      } else if (name === "stretch") {
+        tone(now, 0.34, 118, 205, "sine", 0.028 * power);
+        tone(now + 0.06, 0.28, 168, 242, "triangle", 0.016 * power);
+        noise(now + 0.05, 0.24, 0.011 * power, 380);
       } else if (name === "pop") {
         tone(now, 0.09, 230 - power * 20, 72, "sine", 0.1 * power);
         tone(now + 0.015, 0.045, 760, 440, "triangle", 0.035);
         noise(now, 0.045, 0.026, 800);
+      } else if (name === "pimple") {
+        tone(now, 0.14, 176, 58, "sine", 0.086 * power);
+        tone(now + 0.02, 0.06, 540, 260, "triangle", 0.03);
+        noise(now, 0.06, 0.02, 560);
+      } else if (name === "pluck") {
+        tone(now, 0.075, 430, 250, "triangle", 0.034 * power);
+        tone(now + 0.02, 0.06, 1080, 720, "sine", 0.018);
+      } else if (name === "wipe") {
+        noise(now, 0.14, 0.015 * power, 1500);
+        tone(now, 0.1, 310, 270, "sine", 0.018);
+      } else if (name === "suction") {
+        tone(now, 0.22, 92, 132, "sine", 0.02 * power);
+        noise(now, 0.16, 0.008, 320);
+      } else if (name === "cold") {
+        noise(now, 0.24, 0.012, 2400);
+        tone(now, 0.2, 680, 910, "sine", 0.02);
       } else if (name === "peel") {
         noise(now, 0.18, 0.035, 650);
         tone(now, 0.16, 420, 680, "sine", 0.032);

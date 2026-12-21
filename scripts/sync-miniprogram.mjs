@@ -6,6 +6,17 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MINI = path.join(ROOT, "miniprogram");
 const SHARED_SOURCES = ["cleaning-content.js", "synth-audio.js", "game-core.js"];
 const SKIN_ASSETS = ["skin-nose.jpg", "skin-cheek.jpg", "skin-forehead.jpg", "skin-back.jpg"];
+const FX_ASSETS = [
+  "strand-blackhead.png",
+  "strand-deep.png",
+  "strand-deep-outer.png",
+  "strand-pimple.png",
+  "strand-whitehead.png",
+  "strand-milia.png",
+  "strand-sebum.png",
+  "strand-glitter.png",
+  "strand-hair.png"
+];
 
 function copyChecked(source, target) {
   if (!fs.existsSync(source)) {
@@ -23,7 +34,7 @@ for (const file of SHARED_SOURCES) {
   copied.push({ file: "shared/" + file, size });
 }
 
-for (const file of SKIN_ASSETS) {
+for (const file of SKIN_ASSETS.concat(FX_ASSETS)) {
   const publicSource = path.join(ROOT, "public", "assets", file);
   const source = fs.existsSync(publicSource) ? publicSource : path.join(ROOT, "assets", file);
   const target = path.join(MINI, "assets", file);

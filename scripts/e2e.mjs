@@ -140,6 +140,41 @@ async function pressAt(page, x, y, duration) {
   await advance(page, 32);
 }
 
+async function pressUntilExtrusion(page, spotId) {
+  const state = await getState(page);
+  const spot = state.run && state.run.spots.find((item) => item.id === spotId);
+  assert(spot && spot.state === "active", "无法开始挤出：" + spotId);
+  const point = await toClient(page, spot.x, spot.y);
+  await page.mouse.move(point.x, point.y);
+  await page.mouse.down();
+  let extrusion = null;
+  for (let index = 0; index < 24; index += 1) {
+    await advance(page, 34);
+    const current = await getState(page);
+    const target = current.run && current.run.spots.find((item) => item.id === spotId);
+    extrusion =
+      current.run &&
+      current.run.extrusions.find((item) => item.spotId === spotId && !item.finalized);
+    if (target && target.state === "extruding" && extrusion) break;
+  }
+  await page.mouse.up();
+  await page.waitForTimeout(20);
+  assert(extrusion, "按住后没有进入连续挤出状态：" + spotId);
+  return getState(page);
+}
+
+async function advanceUntil(page, predicate, label, maxSteps) {
+  const limit = maxSteps || 36;
+  for (let index = 0; index < limit; index += 1) {
+    const state = await getState(page);
+    if (predicate(state)) return state;
+    await advance(page, 50);
+  }
+  const state = await getState(page);
+  assert(predicate(state), "挤出流程超时：" + label);
+  return state;
+}
+
 async function pullUpAt(page, x, y) {
   const point = await toClient(page, x, y);
   const raised = await toClient(page, x, y - 70);
@@ -242,6 +277,13 @@ async function clearAllSpots(page, options) {
       if (spot.type === "milia" || spot.type === "hair") {
         await clickHit(page, "tool-tweezers");
         await pullUpAt(page, spot.x, spot.y);
+        await advanceUntil(
+          page,
+          (value) =>
+            value.run &&
+            value.run.spots.find((item) => item.id === spot.id).state === "removed",
+          "镊子拉出 " + spot.type
+        );
         const afterPull = await getState(page);
         const updated = afterPull.run && afterPull.run.spots.find((item) => item.id === spot.id);
         if (updated && updated.state === "removed") {
@@ -662,8 +704,14 @@ async function run() {
       assert(hair, "找不到杂毛");
       await clickHit(page, "tool-tweezers");
       await pullUpAt(page, hair.x, hair.y);
+      await advanceUntil(
+        page,
+        (value) => value.run.spots.find((item) => item.id === hair.id).state === "removed",
+        "镊子拉出杂毛"
+      );
       state = await getState(page);
-      assert(state.run.spots.find((item) => item.id === hair.id).state === "removed", "镊子未能拔出杂毛");
+      const pulledHair = state.run.spots.find((item) => item.id === hair.id);
+      assert(pulledHair.state === "removed" && pulledHair.removedByStrand, "镊子未能以长条拉出杂毛");
 
       await clickHit(page, "play-back");
       await waitForState(page, (value) => value.modal === "pause", "暂停额头局");
@@ -731,6 +779,136 @@ async function run() {
       assert(state.profile.theme === "ivory", "重置后主题未恢复");
       assert(state.profile.tutorialSeen === false, "重置后新手教学状态未恢复");
       return "升级、换肤、图鉴详情、滚动设置、关于与重置确认全部通过";
+    });
+
+    await step("连续 3D 挤出：黑头、红肿痘与深层角栓分阶段完成", async () => {
+      let state = await getState(page);
+      if (state.screen !== "home") {
+        await clickHit(page, "nav-home");
+        await waitForState(page, (value) => value.screen === "home", "回到首页");
+      }
+      await clickHit(page, "home-zen");
+      await waitForState(page, (value) => value.modal === "zen", "打开自由护理");
+      await clickHit(page, "zen-scene-nose");
+      await clickHit(page, "zen-start");
+      state = await waitForState(
+        page,
+        (value) =>
+          value.screen === "play" &&
+          value.run &&
+          value.run.mode === "zen" &&
+          value.run.scene === "nose",
+        "开始鼻翼连续挤出回归局"
+      );
+      await warmAllSpots(page);
+      await clickHit(page, "phase-warm-next");
+      state = await waitForState(
+        page,
+        (value) => value.run && value.run.phase === 1 && value.run.tool === "extractor",
+        "进入净肤阶段"
+      );
+
+      const blackhead = state.run.spots.find(
+        (item) => item.type === "blackhead" && item.state === "active"
+      );
+      assert(blackhead, "鼻翼局缺少黑头");
+      const blackheadCleared = state.run.cleared;
+      state = await pressUntilExtrusion(page, blackhead.id);
+      let live = state.run.extrusions.find(
+        (item) => item.spotId === blackhead.id && !item.finalized
+      );
+      let spot = state.run.spots.find((item) => item.id === blackhead.id);
+      assert(live && spot.state === "extruding", "黑头没有进入 extruding 状态");
+      assert(live.progress < 1, "黑头在检测时已经完成，无法验证逐段生长");
+      const blackheadProgress = live.progress;
+      await advance(page, 180);
+      state = await getState(page);
+      live = state.run.extrusions.find(
+        (item) => item.spotId === blackhead.id && !item.finalized
+      );
+      spot = state.run.spots.find((item) => item.id === blackhead.id);
+      assert(spot.state === "extruding", "黑头中段提前结束");
+      assert(live && live.progress > blackheadProgress && live.progress < 1, "黑头挤出长度没有连续增长");
+      await page.screenshot({ path: path.join(OUT, "11-strand-blackhead.png") });
+      state = await advanceUntil(
+        page,
+        (value) => value.run.spots.find((item) => item.id === blackhead.id).state === "removed",
+        "黑头完成挤出"
+      );
+      spot = state.run.spots.find((item) => item.id === blackhead.id);
+      assert(spot.removedByStrand === true, "黑头移除未标记为长条带出");
+      assert(state.run.cleared === blackheadCleared + 1, "黑头未完成后就改变了清理计数");
+
+      let pimple = state.run.spots.find(
+        (item) => item.type === "pimple" && item.state === "active"
+      );
+      assert(pimple, "鼻翼局缺少红肿痘");
+      await clickHit(page, "tool-needle");
+      await pressAt(page, pimple.x, pimple.y, 80);
+      state = await getState(page);
+      assert(state.run.spots.find((item) => item.id === pimple.id).opened, "红肿痘微针开口失败");
+      await clickHit(page, "tool-extractor");
+      state = await pressUntilExtrusion(page, pimple.id);
+      live = state.run.extrusions.find(
+        (item) => item.spotId === pimple.id && !item.finalized
+      );
+      assert(live && live.texture === "pimple", "红肿痘没有使用专属长条纹理");
+      const pimpleProgress = live.progress;
+      await advance(page, 180);
+      state = await getState(page);
+      live = state.run.extrusions.find(
+        (item) => item.spotId === pimple.id && !item.finalized
+      );
+      assert(live && live.progress > pimpleProgress && live.progress < 1, "红肿痘挤出没有连续增长");
+      await page.screenshot({ path: path.join(OUT, "12-strand-pimple.png") });
+      state = await advanceUntil(
+        page,
+        (value) => value.run.spots.find((item) => item.id === pimple.id).state === "removed",
+        "红肿痘完成挤出"
+      );
+      spot = state.run.spots.find((item) => item.id === pimple.id);
+      assert(spot.removedByStrand === true, "红肿痘移除未标记为长条带出");
+
+      let deep = state.run.spots.find(
+        (item) => item.type === "deep" && item.state === "active" && item.layers === 2
+      );
+      assert(deep, "鼻翼局缺少双层深层角栓");
+      const deepCleared = state.run.cleared;
+      state = await pressUntilExtrusion(page, deep.id);
+      live = state.run.extrusions.find(
+        (item) => item.spotId === deep.id && !item.finalized
+      );
+      assert(live && live.layerPass && live.texture === "deep-outer", "深层角栓外层没有独立挤出");
+      state = await advanceUntil(
+        page,
+        (value) => {
+          const target = value.run.spots.find((item) => item.id === deep.id);
+          return target.state === "active" && target.layers === 1;
+        },
+        "深层角栓外层完成"
+      );
+      assert(state.run.cleared === deepCleared, "深层角栓外层不应提前计入清理数量");
+      state = await pressUntilExtrusion(page, deep.id);
+      live = state.run.extrusions.find(
+        (item) => item.spotId === deep.id && !item.finalized
+      );
+      assert(live && !live.layerPass && live.texture === "deep", "深层角栓内层没有开始第二段挤出");
+      await advance(page, 220);
+      await page.screenshot({ path: path.join(OUT, "13-strand-deep-two-layer.png") });
+      state = await advanceUntil(
+        page,
+        (value) => value.run.spots.find((item) => item.id === deep.id).state === "removed",
+        "深层角栓内层完成"
+      );
+      spot = state.run.spots.find((item) => item.id === deep.id);
+      assert(spot.removedByStrand === true, "深层角栓移除未标记为长条带出");
+      assert(state.run.cleared === deepCleared + 1, "深层角栓双层完成后的计数异常");
+      await clickHit(page, "play-back");
+      await waitForState(page, (value) => value.modal === "pause", "暂停挤出回归局");
+      await clickHit(page, "pause-exit");
+      await waitForState(page, (value) => value.screen === "home", "退出挤出回归局");
+      assert(desktop.errors.length === 0, "连续挤出回归出现运行错误：" + desktop.errors.join(" | "));
+      return "黑头/红肿痘逐段生长并在结束后移除；深层角栓分外层与内层两段，外层不计清理数";
     });
 
     await desktop.context.close();
