@@ -786,7 +786,7 @@
         ui.modal = { type: "tutorial" };
         ui.modalAge = 0;
       } else {
-        showRunHint(run.phase === 0 ? "用热毛巾在皮肤上来回拖动，让角栓慢慢变软" : run.caseDef.tip, 3.6);
+        showRunHint(run.phase === 0 ? "在角栓周围慢慢画圈，至少六成变软后进入净肤" : run.caseDef.tip, 3.6);
       }
       sound("tap");
     }
@@ -832,6 +832,8 @@
         creamGrid: new Array(GRID_COLS * GRID_ROWS).fill(0),
         hand: { active: false, targetId: null, mode: "", startX: 0, startY: 0, rubbing: false },
         hint: { text: "", life: 0, max: 1, tone: "normal" },
+        coach: { key: "warm", age: 0, duration: 6.2, done: false },
+        careIntro: null,
         particles: [],
         extrusions: [],
         floaters: [],
@@ -935,6 +937,30 @@
       run.hint.life = seconds || 3;
       run.hint.max = seconds || 3;
       run.hint.tone = tone || "normal";
+    }
+
+    function resetCoach(key, seconds) {
+      if (!run) return;
+      run.coach = {
+        key: key,
+        age: 0,
+        duration: seconds || 5.2,
+        done: false
+      };
+    }
+
+    function finishCoach() {
+      if (run && run.coach && !run.coach.done) run.coach.done = true;
+    }
+
+    function startCareIntro(step) {
+      if (!run) return;
+      run.careIntro = {
+        step: step,
+        age: 0,
+        duration: 1.35
+      };
+      resetCoach("care-" + step, 6.2);
     }
 
     function averageSoftness() {
@@ -1107,6 +1133,7 @@
     function beginStage(x, y) {
       if (!run) return;
       if (run.phase === 0) {
+        finishCoach();
         run.hand.active = true;
         run.hand.mode = "towel";
         addWarmZone(x, y, true);
@@ -1115,6 +1142,7 @@
         return;
       }
       if (run.phase === 2) {
+        finishCoach();
         run.hand.active = true;
         run.hand.mode = run.careStep === 0 ? "cold" : run.careStep === 1 ? "toner" : "cream";
         markCareAt(x, y, true);
@@ -1258,6 +1286,7 @@
         sound("tick");
         return;
       }
+      finishCoach();
       run.tool = "extractor";
       run.pressureTarget = target.id;
       run.pressure = 0;
@@ -1290,6 +1319,7 @@
         showRunHint("小口已经开好了，换挤压器吧", 1.8);
         return;
       }
+      finishCoach();
       target.opened = true;
       target.pulse = 1;
       run.score += 20;
@@ -1338,6 +1368,7 @@
         sound("tick");
         return;
       }
+      finishCoach();
       run.tool = "tweezers";
       run.hand.active = true;
       run.hand.mode = "tweezers";
@@ -1371,6 +1402,7 @@
         sound("tick");
         return;
       }
+      finishCoach();
       run.tool = "suction";
       run.suctionTarget = target.id;
       run.suction = 0;
@@ -1408,6 +1440,7 @@
         return spot.type === "sebum" && !(run.mask && spot.masked);
       });
       if (target) {
+        finishCoach();
         target.pulse = 1;
         spawnSparkle(target.x, target.y, "#FFF2C8", 4);
         run.hand.active = false;
@@ -1484,6 +1517,7 @@
       if (run.mask) {
         const distance = Math.hypot(x - run.mask.x, y - run.mask.y);
         if (distance <= run.mask.r + 34) {
+          finishCoach();
           run.hand.active = true;
           run.hand.mode = "mask";
           run.hand.rubbing = true;
@@ -1507,6 +1541,7 @@
         sound("tick");
         return;
       }
+      finishCoach();
       targets.forEach(function (spot) { spot.masked = true; });
       run.mask = {
         x: x,
@@ -1720,6 +1755,25 @@
     function spawnExtraction(spot, source, options) {
       const config = options || {};
       if (config.fromExtrusion) {
+        if (spot.type === "hair") {
+          for (let i = 0; i < 3; i += 1) {
+            spawnParticle({
+              x: spot.x + (run.rng() - 0.5) * 6,
+              y: spot.y + (run.rng() - 0.5) * 4,
+              vx: (run.rng() - 0.35) * 54,
+              vy: -42 - run.rng() * 38,
+              gravity: 175,
+              life: 0.62 + run.rng() * 0.32,
+              size: 9 + run.rng() * 7,
+              color: i === 0 ? "#2E231D" : "#5D4636",
+              shape: "hair",
+              alpha: 0.92,
+              rot: -0.4 + run.rng() * 0.8,
+              vr: (run.rng() - 0.5) * 6
+            });
+          }
+          return;
+        }
         const palette =
           spot.type === "pimple"
             ? ["#F3D9A2", "#C7635B", "#F8E7C0"]
@@ -1730,21 +1784,71 @@
                 : spot.type === "whitehead" || spot.type === "milia"
                   ? ["#F4E7CC", "#E3D0AC"]
                   : ["#A36E3C", "#C89858", "#6F4826"];
-        for (let i = 0; i < 3; i += 1) {
+        const wetType =
+          spot.type === "pimple" ||
+          spot.type === "sebum" ||
+          spot.type === "glitter" ||
+          spot.type === "whitehead" ||
+          spot.type === "milia";
+        const count =
+          spot.type === "pimple"
+            ? 8
+            : spot.type === "sebum" || spot.type === "glitter"
+              ? 6
+              : 7;
+        for (let i = 0; i < count; i += 1) {
+          const angle = -Math.PI * (0.12 + run.rng() * 0.76);
+          const speed = 22 + run.rng() * 56;
+          const shape = wetType
+            ? i % 3 === 0
+              ? "blob"
+              : "drop"
+            : i % 2 === 0
+              ? "flake"
+              : "blob";
           spawnParticle({
-            x: spot.x + (run.rng() - 0.5) * 8,
-            y: spot.y - 1 + (run.rng() - 0.5) * 3,
-            vx: (run.rng() - 0.5) * 28,
-            vy: -16 - run.rng() * 22,
-            gravity: 120,
-            life: 0.38 + run.rng() * 0.24,
-            size: 1.8 + run.rng() * 2.2,
+            x: spot.x + (run.rng() - 0.5) * 9,
+            y: spot.y - 2 + (run.rng() - 0.5) * 4,
+            vx: Math.cos(angle) * speed * 0.62 + (run.rng() - 0.5) * 24,
+            vy: Math.sin(angle) * speed - 18 - run.rng() * 20,
+            gravity: spot.type === "pimple" ? 185 : 155,
+            life: 0.52 + run.rng() * 0.36,
+            size:
+              (spot.type === "pimple" ? 2.6 : 2.1) +
+              run.rng() * (wetType ? 3.8 : 3.1),
             color: palette[i % palette.length],
-            shape: "drop",
-            alpha: 0.82,
-            vr: (run.rng() - 0.5) * 5
+            shape: shape,
+            alpha: 0.86,
+            rot: run.rng() * Math.PI * 2,
+            vr: (run.rng() - 0.5) * 9
           });
         }
+        spawnParticle({
+          x: spot.x + (run.rng() - 0.5) * 3,
+          y: spot.y - 3,
+          vx: (run.rng() - 0.5) * 18,
+          vy: -34 - run.rng() * 16,
+          gravity: 175,
+          life: 0.68 + run.rng() * 0.22,
+          size: spot.type === "pimple" ? 8.5 : 6.2,
+          color: palette[0],
+          shape: wetType ? "drop" : "blob",
+          alpha: 0.9,
+          rot: -0.4 + run.rng() * 0.8,
+          vr: (run.rng() - 0.5) * 4
+        });
+        spawnParticle({
+          x: spot.x,
+          y: spot.y,
+          vx: 0,
+          vy: -6,
+          gravity: 0,
+          life: 0.46,
+          size: 8 + spot.r * 0.18,
+          color: spot.type === "pimple" ? "#FFE7D4" : "#FFF1D8",
+          shape: "ring",
+          alpha: 0.38
+        });
         return;
       }
       if (spot.type === "hair") {
@@ -1928,8 +2032,9 @@
       run.hand.targetId = null;
       run.hand.rubbing = false;
       run.hand.active = false;
+      resetCoach("clean-" + tool, 4.8);
       const hints = {
-        extractor: "按住黑头、开口白头或红痘，等圆环走满",
+        extractor: "按住黑头或开口痘，等角栓整段长出来",
         needle: "轻点白头或红肿痘，先开一个小口",
         tweezers: "按住米粒粒或杂毛，向上拔出来",
         mask: "贴在成片黑头上，来回揉开后整片揭掉",
@@ -1955,7 +2060,8 @@
       run.phasePulse = 1;
       run.warmZones.length = 0;
       run.hand.active = false;
-      showRunHint("按住黑头让圆环走满；白头先用微针开口，再换挤压器", 3.3);
+      resetCoach("clean-extractor", 6.2);
+      showRunHint("按住不放，等角栓整段长出来；白头先用微针开口", 3.3);
       sound("sparkle");
       haptic("light");
       stateDirty = true;
@@ -1977,6 +2083,7 @@
       run.creamGrid.fill(0);
       run.mask = null;
       run.hand.active = false;
+      startCareIntro(0);
       showRunHint("01 冷敷：用冷敷棉扫过整片皮肤，先把泛红压下去", 3.3);
       sound("cold");
       stateDirty = true;
@@ -1993,6 +2100,15 @@
       const cellH = stage.h / GRID_ROWS;
       const colors = ["#D9F1F5", "#E1F2EF", "#FFE8D1"];
       const shapes = ["ice", "drop", "blob"];
+      const previousTrail = run.trail.length ? run.trail[run.trail.length - 1] : null;
+      const trailAngle =
+        previousTrail && Math.hypot(x - previousTrail.x, y - previousTrail.y) > 2
+          ? Math.atan2(y - previousTrail.y, x - previousTrail.x)
+          : step === 0
+            ? -0.45
+            : step === 1
+              ? 0.25
+              : -0.2;
       let added = 0;
       for (let row = 0; row < GRID_ROWS; row += 1) {
         for (let col = 0; col < GRID_COLS; col += 1) {
@@ -2003,7 +2119,9 @@
           if (Math.hypot(cx - x, cy - y) <= radius) {
             grid[index] = 1;
             added += 1;
-            if (run.rng() > 0.4) {
+            if (run.rng() > 0.38) {
+              const particleShape =
+                step === 0 ? (index % 3 === 0 ? "ice" : "drop") : shapes[step];
               spawnParticle({
                 x: cx + (run.rng() - 0.5) * 26,
                 y: cy + (run.rng() - 0.5) * 20,
@@ -2013,12 +2131,31 @@
                 life: 0.55 + run.rng() * 0.45,
                 size: step === 0 ? 3.5 + run.rng() * 4 : step === 1 ? 3 + run.rng() * 4 : 5 + run.rng() * 5,
                 color: colors[step],
-                shape: shapes[step],
+                shape: particleShape,
                 alpha: step === 0 ? 0.75 : step === 1 ? 0.8 : 0.62,
-                vr: (run.rng() - 0.5) * 3
+                rot: run.rng() * Math.PI * 2,
+                vr: (run.rng() - 0.5) * 4
               });
             }
           }
+        }
+      }
+      if (force) {
+        for (let i = 0; i < 2; i += 1) {
+          spawnParticle({
+            x: x + (run.rng() - 0.5) * 24,
+            y: y + (run.rng() - 0.5) * 18,
+            vx: (run.rng() - 0.5) * 12,
+            vy: step === 0 ? -3 - run.rng() * 6 : step === 1 ? -6 - run.rng() * 8 : -2 - run.rng() * 5,
+            gravity: step === 2 ? 8 : 3,
+            life: 0.65 + run.rng() * 0.35,
+            size: step === 2 ? 5 + run.rng() * 4 : 3 + run.rng() * 3,
+            color: colors[step],
+            shape: step === 2 ? "blob" : "drop",
+            alpha: step === 2 ? 0.58 : 0.72,
+            rot: trailAngle + (run.rng() - 0.5) * 0.8,
+            vr: (run.rng() - 0.5) * 2
+          });
         }
       }
       if (force || added > 0 || time - run.lastTrailAt > 0.055) {
@@ -2027,11 +2164,13 @@
           x: x,
           y: y,
           type: step === 0 ? "cold" : step === 1 ? "toner" : "cream",
-          life: 0.72,
-          max: 0.72,
-          size: radius * 0.72
+          angle: trailAngle,
+          seed: Math.floor(run.rng() * 100000),
+          life: 0.98,
+          max: 0.98,
+          size: radius * 0.82
         });
-        if (run.trail.length > 30) run.trail.shift();
+        if (run.trail.length > 36) run.trail.shift();
       }
       if (time - run.lastWaterSound > 0.85 && (force || added > 0)) {
         run.lastWaterSound = time;
@@ -2055,6 +2194,7 @@
         run.tool = "toner";
         run.hand.active = false;
         run.trail.length = 0;
+        startCareIntro(1);
         showRunHint("02 爽肤：换爽肤棉，擦过整片皮肤", 3);
         sound("water");
         addFloater(view.w * 0.5, stageRect().y + 40, "冷敷完成", theme().olive);
@@ -2067,6 +2207,7 @@
         run.tool = "cream";
         run.hand.active = false;
         run.trail.length = 0;
+        startCareIntro(2);
         showRunHint("03 修护：把修护乳在脸上推开", 3);
         sound("tap");
         addFloater(view.w * 0.5, stageRect().y + 40, "爽肤完成", theme().olive);
@@ -2092,6 +2233,13 @@
       }
       if (run.maskCooldown > 0) run.maskCooldown = Math.max(0, run.maskCooldown - dt);
       if (run.hint.life > 0) run.hint.life = Math.max(0, run.hint.life - dt);
+      if (run.coach && !run.coach.done && run.coach.age < run.coach.duration) {
+        run.coach.age = Math.min(run.coach.duration, run.coach.age + dt);
+      }
+      if (run.careIntro) {
+        run.careIntro.age += dt;
+        if (run.careIntro.age >= run.careIntro.duration) run.careIntro = null;
+      }
       run.spots.forEach(function (spot) {
         if (spot.pulse > 0) spot.pulse = Math.max(0, spot.pulse - dt * 2.6);
       });
@@ -2192,13 +2340,54 @@
       }
     }
 
+    function spawnStrandShed(extrusion) {
+      const spot = run.spots.find(function (item) { return item.id === extrusion.spotId; });
+      if (!spot) return;
+      const palette =
+        extrusion.type === "pimple"
+          ? ["#F2D6A0", "#D27A6C", "#F9E7C8"]
+          : extrusion.type === "sebum" || extrusion.type === "glitter"
+            ? ["#E5B54B", "#F5D580", "#C9902A"]
+            : extrusion.type === "whitehead" || extrusion.type === "milia"
+              ? ["#F7EBD4", "#E6D3AF"]
+              : ["#9B693C", "#BE8C52", "#6B4425"];
+      const wet =
+        extrusion.type === "pimple" ||
+        extrusion.type === "sebum" ||
+        extrusion.type === "glitter";
+      const side = run.rng() > 0.5 ? 1 : -1;
+      spawnParticle({
+        x: spot.x + (run.rng() - 0.5) * 10,
+        y: spot.y - run.rng() * 28,
+        vx: side * (8 + run.rng() * 20),
+        vy: -10 - run.rng() * 18,
+        gravity: wet ? 60 : 36,
+        life: 0.36 + run.rng() * 0.26,
+        size: 1.5 + run.rng() * (wet ? 2.1 : 1.5),
+        color: palette[Math.floor(run.rng() * palette.length)],
+        shape: wet ? "drop" : "flake",
+        alpha: 0.72,
+        rot: run.rng() * Math.PI * 2,
+        vr: (run.rng() - 0.5) * 5
+      });
+    }
+
     function updateExtrusions(dt) {
       if (!run || !run.extrusions || !run.extrusions.length) return;
       for (let i = run.extrusions.length - 1; i >= 0; i -= 1) {
         const ex = run.extrusions[i];
         ex.age += dt;
         if (!ex.finalized) {
-          if (ex.age < ex.growDuration + ex.holdDuration) continue;
+          if (ex.age < ex.growDuration + ex.holdDuration) {
+            if (ex.age <= ex.growDuration * 0.96) {
+              ex.shedTimer = (ex.shedTimer == null ? 0.04 : ex.shedTimer) - dt;
+              if (ex.shedTimer <= 0) {
+                ex.shedTimer = ex.type === "pimple" ? 0.082 : 0.105;
+                spawnStrandShed(ex);
+              }
+            }
+            continue;
+          }
           ex.finalized = true;
           ex.releaseAge = 0;
           const spot = run.spots.find(function (item) { return item.id === ex.spotId; });
@@ -4611,9 +4800,27 @@
           ctx.arc(0, 0, r * 0.42, Math.PI * 0.15, Math.PI * 0.85);
           ctx.stroke();
         }
-        if (spot.removedByStrand && age < 0.8) {
-          const p = clamp(age / 0.8, 0, 1);
-          ctx.fillStyle = "rgba(255,248,236," + (0.46 * (1 - p)).toFixed(3) + ")";
+        if (spot.removedByStrand && age < 1.45) {
+          const p = clamp(age / 1.45, 0, 1);
+          const shrink = 1 - easeOutCubic(p) * 0.58;
+          ctx.fillStyle = "rgba(64,31,20," + (0.44 * (1 - p)).toFixed(3) + ")";
+          ctx.beginPath();
+          ctx.ellipse(
+            0,
+            r * 0.03,
+            Math.max(1.2 * u, r * 0.24 * shrink),
+            Math.max(0.8 * u, r * 0.15 * shrink),
+            0,
+            0,
+            Math.PI * 2
+          );
+          ctx.fill();
+          ctx.strokeStyle = "rgba(255,231,207," + (0.34 * (1 - p)).toFixed(3) + ")";
+          ctx.lineWidth = 1.1 * u;
+          ctx.beginPath();
+          ctx.arc(0, 0, r * (0.48 + p * 0.18), Math.PI * 1.1, Math.PI * 1.72);
+          ctx.stroke();
+          ctx.fillStyle = "rgba(255,248,236," + (0.58 * (1 - p)).toFixed(3) + ")";
           ctx.beginPath();
           ctx.arc(-r * 0.22, -r * 0.2, 1.7 * u, 0, Math.PI * 2);
           ctx.fill();
@@ -5076,6 +5283,16 @@
         ctx.beginPath();
         ctx.ellipse(0, r * 0.08, r * 1.42, r * 0.98, 0, 0, Math.PI * 2);
         ctx.fill();
+        ctx.strokeStyle = "rgba(137,45,37," + (0.36 * tension).toFixed(3) + ")";
+        ctx.lineWidth = 1.35 * u;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * (0.56 + tension * 0.12), Math.PI * 0.1, Math.PI * 0.9);
+        ctx.stroke();
+        ctx.strokeStyle = "rgba(255,221,202," + (0.36 * tension).toFixed(3) + ")";
+        ctx.lineWidth = 1.05 * u;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.88, Math.PI * 1.12, Math.PI * 1.68);
+        ctx.stroke();
         ctx.restore();
         return;
       }
@@ -5114,7 +5331,16 @@
         ctx.moveTo(side * r * 1.02, r * 0.06);
         ctx.quadraticCurveTo(side * r * 1.26, r * 0.28, side * r * 1.12, r * 0.58);
         ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(side * r * 0.58, -tentH * 0.4);
+        ctx.quadraticCurveTo(side * r * 0.88, -tentH * 0.18, side * r * 0.95, r * 0.16);
+        ctx.stroke();
       }
+      ctx.globalAlpha = 0.38 * fade * tension;
+      ctx.fillStyle = skin[0];
+      ctx.beginPath();
+      ctx.ellipse(0, -tentH * 0.52, r * 0.34, r * 0.16, 0, 0, Math.PI * 2);
+      ctx.fill();
       ctx.restore();
     }
 
@@ -5125,7 +5351,22 @@
       const skin = extrusion.skin || STRAND_STYLE.blackhead.skin;
       ctx.save();
       ctx.translate(spot.x, spot.y);
+      const tension =
+        clamp(extrusion.age / Math.max(0.12, extrusion.growDuration * 0.52), 0, 1) *
+        (1 - clamp((extrusion.releaseAge || 0) / 0.28, 0, 1));
       ctx.globalAlpha = fade;
+      ctx.fillStyle = "rgba(48,22,14,0.42)";
+      ctx.beginPath();
+      ctx.ellipse(
+        0,
+        r * 0.04,
+        r * (0.26 + tension * 0.12),
+        r * (0.13 + tension * 0.07),
+        0,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
       ctx.fillStyle = skin[3];
       ctx.globalAlpha = 0.42 * fade;
       ctx.beginPath();
@@ -5145,6 +5386,11 @@
         ctx.arc(0, 0, r * 0.48, Math.PI * 0.16, Math.PI * 0.84);
         ctx.stroke();
       }
+      ctx.globalAlpha = 0.58 * fade * tension;
+      ctx.fillStyle = "rgba(255,249,235,0.92)";
+      ctx.beginPath();
+      ctx.arc(-r * 0.22, -r * 0.02, Math.max(1.1, 1.7 * u), 0, Math.PI * 2);
+      ctx.fill();
       ctx.restore();
     }
 
@@ -5261,6 +5507,160 @@
       ctx.fill();
     }
 
+    function drawStrandCompanions(img, extrusion, fullLength, grow, release, lean) {
+      const specs = [
+        {
+          delay: 0.08,
+          span: 0.64,
+          scale: 0.56,
+          width: 0.58,
+          dir: -0.46,
+          curl: 1.3,
+          phase: 1.7,
+          sway: 0.88
+        },
+        {
+          delay: 0.2,
+          span: 0.56,
+          scale: 0.38,
+          width: 0.5,
+          dir: 0.52,
+          curl: 0.94,
+          phase: 3.2,
+          sway: 0.74
+        }
+      ];
+      specs.forEach(function (spec, index) {
+        const localGrow = clamp((grow - spec.delay) / spec.span, 0, 1);
+        if (localGrow < 0.07) return;
+        const eased = Math.pow(localGrow, 0.88);
+        const compFullLength = fullLength * spec.scale;
+        const compLength = compFullLength * eased;
+        if (compLength < 2.2) return;
+        const companion = {
+          phase: extrusion.phase + spec.phase,
+          sway: extrusion.sway * spec.sway,
+          curl: extrusion.curl * spec.curl,
+          speed: extrusion.speed * (1.06 - index * 0.05),
+          wave: extrusion.wave * (0.92 + index * 0.08),
+          dirX: spec.dir + (extrusion.dirX || 0) * 0.18,
+          type: extrusion.type,
+          texture: extrusion.texture,
+          width: extrusion.width * spec.width,
+          fallback: extrusion.fallback,
+          skin: extrusion.skin
+        };
+        const compPoints = buildStrandSpine(
+          companion,
+          compLength,
+          localGrow,
+          release,
+          lean + (index === 0 ? -0.09 : 0.08)
+        );
+        if (imageReady(img)) {
+          drawStrandRibbon(img, companion, compPoints, compFullLength, eased);
+        } else {
+          drawStrandFallback(companion, compPoints, compFullLength, eased);
+        }
+      });
+    }
+
+    function drawStrandBeads(extrusion, points, fullLength, grow) {
+      if (grow < 0.2) return;
+      const u = view.u;
+      const type = extrusion.type;
+      const wet = ["pimple", "sebum", "glitter", "whitehead", "milia"].includes(type);
+      const wetColors =
+        type === "pimple"
+          ? ["#F7E2AE", "#E4B177", "rgba(171,69,59,0.78)"]
+          : type === "sebum" || type === "glitter"
+            ? ["#FFF0AE", "#DFAE47", "rgba(139,89,22,0.7)"]
+            : ["#FFF9E9", "#E7D4AE", "rgba(165,138,96,0.62)"];
+      const waxColors =
+        type === "deep"
+          ? ["#C9B184", "#8B6D49"]
+          : type === "hair"
+            ? ["#483428", "#261C17"]
+            : ["#A87643", "#6D4729"];
+      const seeds = wet ? [0.42, 0.66, 0.84] : [0.3, 0.5, 0.7, 0.88];
+      const last = points.length - 1;
+      ctx.save();
+      seeds.forEach(function (s, index) {
+        const visible = clamp((grow - s * 0.72 - 0.05) / 0.18, 0, 1);
+        if (visible <= 0.01) return;
+        const point = points[Math.min(last, Math.ceil(s * last))];
+        const normal = point.angle + Math.PI / 2;
+        const side = index % 2 === 0 ? -1 : 1;
+        const offset =
+          fullLength *
+          (wet ? 0.028 : 0.038) *
+          side *
+          (0.72 + (index % 3) * 0.16);
+        const bx = point.x + Math.cos(normal) * offset;
+        const by = point.y + Math.sin(normal) * offset;
+        if (wet) {
+          const radius = Math.max(1.5, (2.85 - index * 0.34) * u) * (0.82 + visible * 0.24);
+          const grad = ctx.createRadialGradient(
+            bx - radius * 0.35,
+            by - radius * 0.38,
+            radius * 0.06,
+            bx,
+            by,
+            radius * 1.16
+          );
+          grad.addColorStop(0, "rgba(255,255,246,0.96)");
+          grad.addColorStop(0.32, wetColors[0]);
+          grad.addColorStop(0.79, wetColors[1]);
+          grad.addColorStop(1, wetColors[2]);
+          ctx.globalAlpha = visible;
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.ellipse(bx, by, radius * 1.08, radius * 0.82, point.angle, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "rgba(255,255,250," + (0.66 * visible).toFixed(3) + ")";
+          ctx.beginPath();
+          ctx.ellipse(
+            bx - radius * 0.32,
+            by - radius * 0.3,
+            radius * 0.26,
+            radius * 0.15,
+            -0.5,
+            0,
+            Math.PI * 2
+          );
+          ctx.fill();
+        } else {
+          const radius = (1.4 + (index % 2) * 0.75) * u * (0.74 + visible * 0.26);
+          ctx.globalAlpha = 0.76 * visible;
+          ctx.fillStyle = waxColors[index % waxColors.length];
+          ctx.beginPath();
+          ctx.ellipse(
+            bx,
+            by,
+            radius * 1.35,
+            radius * 0.7,
+            point.angle + side * 0.4,
+            0,
+            Math.PI * 2
+          );
+          ctx.fill();
+          ctx.fillStyle = "rgba(255,244,222," + (0.42 * visible).toFixed(3) + ")";
+          ctx.beginPath();
+          ctx.ellipse(
+            bx - radius * 0.3,
+            by - radius * 0.22,
+            radius * 0.32,
+            radius * 0.17,
+            -0.4,
+            0,
+            Math.PI * 2
+          );
+          ctx.fill();
+        }
+      });
+      ctx.restore();
+    }
+
     function drawExtrusions() {
       if (!run || !run.extrusions || !run.extrusions.length) return;
       const u = view.u;
@@ -5334,11 +5734,20 @@
         ctx.rotate(releaseRot);
         ctx.globalAlpha = alpha;
         const strandImage = images["fx-" + extrusion.texture];
+        drawStrandCompanions(
+          imageReady(strandImage) ? strandImage : null,
+          extrusion,
+          fullLength,
+          effectiveGrow,
+          release,
+          lean
+        );
         if (imageReady(strandImage)) {
           drawStrandRibbon(strandImage, extrusion, points, fullLength, effectiveGrow);
         } else {
           drawStrandFallback(extrusion, points, fullLength, effectiveGrow);
         }
+        drawStrandBeads(extrusion, points, fullLength, effectiveGrow);
         drawStrandGlints(extrusion, points, fullLength, effectiveGrow);
         ctx.restore();
 
@@ -5435,57 +5844,493 @@
       }
     }
 
+    function careCoveredAt(x, y, grid) {
+      const stage = stageRect();
+      if (x < stage.x || x > stage.x + stage.w || y < stage.y || y > stage.y + stage.h) {
+        return false;
+      }
+      const col = clamp(Math.floor(((x - stage.x) / stage.w) * GRID_COLS), 0, GRID_COLS - 1);
+      const row = clamp(Math.floor(((y - stage.y) / stage.h) * GRID_ROWS), 0, GRID_ROWS - 1);
+      return !!grid[row * GRID_COLS + col];
+    }
+
+    function drawCareDew(x, y, radius, step, alpha, angle) {
+      const u = view.u;
+      const r = Math.max(1.4 * u, radius);
+      const palettes = [
+        ["205,240,249", "157,215,231", "96,157,178"],
+        ["219,245,240", "162,222,214", "92,159,150"],
+        ["255,247,234", "239,213,185", "180,137,102"]
+      ];
+      const shade = palettes[clamp(step, 0, 2)];
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angle || 0);
+      const grad = ctx.createRadialGradient(-r * 0.36, -r * 0.42, r * 0.04, 0, 0, r * 1.16);
+      grad.addColorStop(0, "rgba(255,255,255," + (0.95 * alpha).toFixed(3) + ")");
+      grad.addColorStop(0.28, "rgba(" + shade[0] + "," + (0.92 * alpha).toFixed(3) + ")");
+      grad.addColorStop(0.74, "rgba(" + shade[1] + "," + (0.86 * alpha).toFixed(3) + ")");
+      grad.addColorStop(1, "rgba(" + shade[2] + "," + (0.72 * alpha).toFixed(3) + ")");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 1.12, r * 0.78, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,252," + (0.48 * alpha).toFixed(3) + ")";
+      ctx.lineWidth = Math.max(0.65, r * 0.18);
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.72, Math.PI * 1.08, Math.PI * 1.68);
+      ctx.stroke();
+      ctx.fillStyle = "rgba(255,255,252," + (0.74 * alpha).toFixed(3) + ")";
+      ctx.beginPath();
+      ctx.ellipse(-r * 0.35, -r * 0.32, r * 0.24, r * 0.12, -0.45, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function drawCreamDab(x, y, radius, alpha, angle) {
+      const u = view.u;
+      const r = Math.max(2.2 * u, radius);
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angle || 0);
+      ctx.fillStyle = "rgba(88,51,32," + (0.11 * alpha).toFixed(3) + ")";
+      ctx.beginPath();
+      ctx.ellipse(0, r * 0.34, r * 1.24, r * 0.7, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "rgba(255,240,219," + (0.86 * alpha).toFixed(3) + ")";
+      ctx.beginPath();
+      ctx.ellipse(-r * 0.28, 0, r * 1.06, r * 0.68, -0.16, 0, Math.PI * 2);
+      ctx.ellipse(r * 0.32, r * 0.08, r * 0.75, r * 0.58, 0.14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "rgba(255,249,238," + (0.55 * alpha).toFixed(3) + ")";
+      ctx.beginPath();
+      ctx.ellipse(-r * 0.34, -r * 0.2, r * 0.55, r * 0.22, -0.24, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,249," + (0.48 * alpha).toFixed(3) + ")";
+      ctx.lineWidth = Math.max(0.7, r * 0.15);
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.7, Math.PI * 1.1, Math.PI * 1.7);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawCareTrail(trail) {
+      const u = view.u;
+      const a = clamp(trail.life / trail.max, 0, 1);
+      const travel = 1 - a;
+      const size = trail.size;
+      const step = trail.type === "cold" ? 0 : trail.type === "toner" ? 1 : 2;
+      const rng = seededRandom(trail.seed || 1);
+      const glowColors = ["213,240,248", "224,243,239", "255,232,209"];
+      ctx.save();
+      ctx.translate(trail.x, trail.y);
+      const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, size * 1.32);
+      glow.addColorStop(0, "rgba(" + glowColors[step] + "," + (0.12 * a).toFixed(3) + ")");
+      glow.addColorStop(0.56, "rgba(" + glowColors[step] + "," + (0.045 * a).toFixed(3) + ")");
+      glow.addColorStop(1, "rgba(" + glowColors[step] + ",0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, size * 1.32, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.rotate(trail.angle || 0);
+      if (step === 0) {
+        ctx.fillStyle = "rgba(211,241,250," + (0.2 * a).toFixed(3) + ")";
+        ctx.beginPath();
+        ctx.ellipse(0, 0, size * 1.16, size * 0.62, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "rgba(246,254,255," + (0.42 * a).toFixed(3) + ")";
+        ctx.lineWidth = 1.35 * u;
+        ctx.beginPath();
+        ctx.ellipse(
+          0,
+          0,
+          size * (0.68 + travel * 0.24),
+          size * (0.35 + travel * 0.12),
+          0,
+          0,
+          Math.PI * 2
+        );
+        ctx.stroke();
+        ctx.strokeStyle = "rgba(245,254,255," + (0.38 * a).toFixed(3) + ")";
+        ctx.lineWidth = 1.1 * u;
+        for (let i = 0; i < 3; i += 1) {
+          const px = (i - 1) * size * 0.48;
+          const py = (i % 2 === 0 ? -1 : 1) * size * 0.15;
+          ctx.beginPath();
+          ctx.moveTo(px - 7 * u, py);
+          ctx.lineTo(px + 7 * u, py);
+          ctx.moveTo(px, py - 7 * u);
+          ctx.lineTo(px, py + 7 * u);
+          ctx.stroke();
+        }
+        ctx.rotate(-(trail.angle || 0));
+        for (let i = 0; i < 3; i += 1) {
+          drawCareDew(
+            (rng() - 0.5) * size * 1.25,
+            (rng() - 0.5) * size * 0.68,
+            (2.2 + rng() * 2.2) * u,
+            0,
+            0.76 * a,
+            (rng() - 0.5) * 1.5
+          );
+        }
+      } else if (step === 1) {
+        const wet = ctx.createLinearGradient(-size, -size * 0.5, size, size * 0.5);
+        wet.addColorStop(0, "rgba(228,247,243," + (0.12 * a).toFixed(3) + ")");
+        wet.addColorStop(0.5, "rgba(245,255,252," + (0.26 * a).toFixed(3) + ")");
+        wet.addColorStop(1, "rgba(201,235,228," + (0.1 * a).toFixed(3) + ")");
+        ctx.fillStyle = wet;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, size * 1.2, size * 0.66, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "rgba(248,255,253," + (0.44 * a).toFixed(3) + ")";
+        ctx.lineWidth = 1.25 * u;
+        ctx.beginPath();
+        ctx.ellipse(
+          0,
+          0,
+          size * (0.74 + travel * 0.28),
+          size * (0.38 + travel * 0.13),
+          0,
+          0,
+          Math.PI * 2
+        );
+        ctx.stroke();
+        ctx.strokeStyle = "rgba(255,255,252," + (0.42 * a).toFixed(3) + ")";
+        ctx.lineWidth = 1.4 * u;
+        ctx.beginPath();
+        ctx.arc(0, 0, size * 0.78, Math.PI * 1.12, Math.PI * 1.62);
+        ctx.stroke();
+        ctx.rotate(-(trail.angle || 0));
+        for (let i = 0; i < 4; i += 1) {
+          drawCareDew(
+            (rng() - 0.5) * size * 1.36,
+            (rng() - 0.5) * size * 0.76,
+            (2.1 + rng() * 2.5) * u,
+            1,
+            0.8 * a,
+            (rng() - 0.5) * 1.7
+          );
+        }
+      } else {
+        ctx.fillStyle = "rgba(91,52,32," + (0.12 * a).toFixed(3) + ")";
+        ctx.beginPath();
+        ctx.ellipse(1 * u, 4 * u, size * 1.22, size * 0.63, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "rgba(255,239,217," + (0.64 * a).toFixed(3) + ")";
+        ctx.beginPath();
+        ctx.ellipse(-size * 0.18, 0, size * 1.12, size * 0.62, 0, 0, Math.PI * 2);
+        ctx.ellipse(size * 0.46, size * 0.06, size * 0.56, size * 0.42, 0.12, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "rgba(255,249,238," + (0.42 * a).toFixed(3) + ")";
+        ctx.beginPath();
+        ctx.ellipse(-size * 0.38, -size * 0.16, size * 0.64, size * 0.3, -0.1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "rgba(255,255,248," + (0.56 * a).toFixed(3) + ")";
+        ctx.lineWidth = 1.25 * u;
+        for (let i = -1; i <= 1; i += 1) {
+          const py = i * size * 0.2;
+          ctx.beginPath();
+          ctx.moveTo(-size * 0.78, py + 3 * u);
+          ctx.bezierCurveTo(
+            -size * 0.24,
+            py - 5 * u,
+            size * 0.26,
+            py + 6 * u,
+            size * 0.8,
+            py - 2 * u
+          );
+          ctx.stroke();
+        }
+        for (let i = 0; i < 2; i += 1) {
+          drawCreamDab(
+            (rng() - 0.5) * size * 0.9,
+            (rng() - 0.5) * size * 0.42,
+            (4 + rng() * 2.6) * u,
+            0.68 * a,
+            (rng() - 0.5) * 0.8
+          );
+        }
+      }
+      ctx.restore();
+    }
+
+    function drawCareIntro(intro, stage) {
+      const step = clamp(intro.step || 0, 0, 2);
+      const t = clamp(intro.age / intro.duration, 0, 1);
+      const spread = smoothstep(0, 0.78, t);
+      const fade = Math.min(1, t / 0.14) * Math.min(1, (1 - t) / 0.26);
+      if (fade <= 0.02) return;
+      const u = view.u;
+      const lightColors = ["239,252,255", "244,255,251", "255,249,238"];
+      const pointAt = function (s) {
+        return {
+          x: stage.x + stage.w * (0.08 + s * 0.84),
+          y: stage.y + stage.h * (0.47 + Math.sin(s * Math.PI * 2.2 + 0.35) * 0.115)
+        };
+      };
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(stage.x, stage.y, stage.w, stage.h);
+      ctx.clip();
+
+      const points = [];
+      const pointCount = 32;
+      for (let index = 0; index <= pointCount; index += 1) {
+        const s = (index / pointCount) * spread;
+        points.push(pointAt(s));
+      }
+
+      const traceSwath = function () {
+        ctx.beginPath();
+        ctx.moveTo(points[0].x, points[0].y);
+        for (let index = 1; index < points.length - 1; index += 1) {
+          const midX = (points[index].x + points[index + 1].x) / 2;
+          const midY = (points[index].y + points[index + 1].y) / 2;
+          ctx.quadraticCurveTo(points[index].x, points[index].y, midX, midY);
+        }
+        const last = points[points.length - 1];
+        ctx.lineTo(last.x, last.y);
+      };
+
+      ctx.save();
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      traceSwath();
+      ctx.strokeStyle = "rgba(40,25,16," + (0.055 * fade).toFixed(3) + ")";
+      ctx.lineWidth = 38 * u;
+      ctx.stroke();
+      traceSwath();
+      ctx.strokeStyle =
+        step === 0
+          ? "rgba(198,235,246," + (0.2 * fade).toFixed(3) + ")"
+          : step === 1
+            ? "rgba(211,241,235," + (0.18 * fade).toFixed(3) + ")"
+            : "rgba(255,235,212," + (0.42 * fade).toFixed(3) + ")";
+      ctx.lineWidth = 30 * u;
+      ctx.stroke();
+      traceSwath();
+      ctx.strokeStyle = "rgba(255,254,248," + ((step === 2 ? 0.26 : 0.14) * fade).toFixed(3) + ")";
+      ctx.lineWidth = 9 * u;
+      ctx.stroke();
+
+      if (step === 2) {
+        for (let ridge = -1; ridge <= 1; ridge += 1) {
+          ctx.beginPath();
+          for (let index = 0; index < points.length; index += 1) {
+            const px = points[index].x;
+            const py =
+              points[index].y +
+              ridge * 7 * u +
+              Math.sin(px * 0.055 + index * 0.55) * 1.8 * u;
+            if (index === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.strokeStyle = "rgba(255,255,249," + (0.4 * fade).toFixed(3) + ")";
+          ctx.lineWidth = 1.5 * u;
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+
+      const rng = seededRandom(4703 + step * 131);
+      for (let index = 0; index < 11; index += 1) {
+        const s = (index + 0.35 + rng() * 0.3) / 11;
+        const jitterY = (rng() - 0.5) * 14 * u;
+        const radius = (2.2 + rng() * 1.6) * u;
+        const angle = (rng() - 0.5) * 1.6;
+        const kind = rng();
+        if (s > spread + 0.005) continue;
+        const point = pointAt(s);
+        const px = point.x + Math.sin(s * 34) * 2 * u;
+        const py = point.y + jitterY;
+        const pop = clamp((spread - s) / 0.06, 0, 1);
+        if (step === 0) {
+          drawCareDew(px, py, radius, 0, 0.84 * fade * pop, angle);
+          if (kind > 0.56) {
+            ctx.save();
+            ctx.globalAlpha = 0.5 * fade * pop;
+            ctx.strokeStyle = "#F5FDFF";
+            ctx.lineWidth = 1.1 * u;
+            ctx.beginPath();
+            const crossR = 3.2 * u;
+            ctx.moveTo(px - crossR, py);
+            ctx.lineTo(px + crossR, py);
+            ctx.moveTo(px, py - crossR);
+            ctx.lineTo(px, py + crossR);
+            ctx.stroke();
+            ctx.restore();
+          }
+        } else if (step === 1) {
+          drawCareDew(px, py, radius * 1.08, 1, 0.86 * fade * pop, angle);
+          if (kind > 0.45) {
+            ctx.save();
+            ctx.globalAlpha = 0.34 * fade * pop;
+            ctx.strokeStyle = "#F8FFFC";
+            ctx.lineWidth = 1.1 * u;
+            ctx.beginPath();
+            ctx.ellipse(
+              px,
+              py,
+              radius * 3.1,
+              radius * 1.2,
+              angle * 0.4,
+              Math.PI * 1.05,
+              Math.PI * 1.8
+            );
+            ctx.stroke();
+            ctx.restore();
+          }
+        } else {
+          drawCreamDab(px, py, radius * 1.55, 0.8 * fade * pop, angle * 0.5);
+        }
+      }
+
+      const front = pointAt(spread);
+      const frontGlow = ctx.createRadialGradient(front.x, front.y, 2, front.x, front.y, 36 * u);
+      frontGlow.addColorStop(0, "rgba(" + lightColors[step] + "," + (0.28 * fade).toFixed(3) + ")");
+      frontGlow.addColorStop(1, "rgba(" + lightColors[step] + ",0)");
+      ctx.fillStyle = frontGlow;
+      ctx.beginPath();
+      ctx.arc(front.x, front.y, 36 * u, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
     function drawCareGlow() {
       if (!run || run.phase !== 2) return;
       const stage = stageRect();
       const cellW = stage.w / GRID_COLS;
       const cellH = stage.h / GRID_ROWS;
-      const trails = run.trail;
-      const trailColors = {
-        cold: "213,240,248",
-        toner: "224,243,239",
-        cream: "255,232,209"
-      };
-      trails.forEach(function (trail) {
-        const a = clamp(trail.life / trail.max, 0, 1);
-        const color = trailColors[trail.type] || trailColors.toner;
-        const gradient = ctx.createRadialGradient(trail.x, trail.y, 2, trail.x, trail.y, trail.size * 1.5);
-        gradient.addColorStop(0, "rgba(" + color + "," + (0.13 * a).toFixed(3) + ")");
-        gradient.addColorStop(0.55, "rgba(" + color + "," + (0.055 * a).toFixed(3) + ")");
-        gradient.addColorStop(1, "rgba(" + color + ",0)");
-        ctx.fillStyle = gradient;
-        ctx.beginPath();
-        ctx.arc(trail.x, trail.y, trail.size * 1.5, 0, Math.PI * 2);
-        ctx.fill();
-      });
       const grids = [run.coldGrid, run.tonerGrid, run.creamGrid];
-      const sparkColors = ["#DDF3F8", "#E7F5F1", "#FFE8CE"];
+      const filmColors = ["205,239,248", "215,243,238", "255,232,210"];
       grids.forEach(function (grid, gridIndex) {
+        const current = gridIndex === run.careStep;
+        const strength = current ? 1 : 0.64;
+        ctx.save();
+        ctx.fillStyle =
+          "rgba(" + filmColors[gridIndex] + "," + (0.122 * strength).toFixed(3) + ")";
+        ctx.beginPath();
         for (let i = 0; i < grid.length; i += 1) {
           if (!grid[i]) continue;
           const col = i % GRID_COLS;
           const row = Math.floor(i / GRID_COLS);
-          const cx = stage.x + (col + 0.5) * cellW;
-          const cy = stage.y + (row + 0.5) * cellH;
-          const phase = time * 1.25 + i * 0.83 + gridIndex;
-          const alpha = 0.12 + 0.1 * (0.5 + 0.5 * Math.sin(phase));
-          drawSparkShape(
-            cx + Math.sin(i * 2.7) * cellW * 0.23,
-            cy + Math.cos(i * 1.9) * cellH * 0.22,
-            (2 + (i % 3)) * view.u,
-            sparkColors[gridIndex],
-            alpha
-          );
+          const cx = stage.x + (col + 0.5) * cellW + Math.sin(i * 2.4) * cellW * 0.12;
+          const cy = stage.y + (row + 0.5) * cellH + Math.cos(i * 1.7) * cellH * 0.1;
+          const rw = cellW * (0.67 + ((i * 7) % 4) * 0.035);
+          const rh = cellH * (0.82 + ((i * 3) % 5) * 0.025);
+          ctx.moveTo(cx + rw, cy);
+          ctx.ellipse(cx, cy, rw, rh, ((i % 5) - 2) * 0.07, 0, Math.PI * 2);
+        }
+        ctx.fill();
+        ctx.restore();
+
+        for (let i = 0; i < grid.length; i += 1) {
+          if (!grid[i]) continue;
+          if ((i * 5 + gridIndex * 3) % 4 !== 0) continue;
+          const col = i % GRID_COLS;
+          const row = Math.floor(i / GRID_COLS);
+          const cx =
+            stage.x +
+            (col + 0.5) * cellW +
+            Math.sin(i * 2.7) * cellW * 0.2;
+          const cy =
+            stage.y +
+            (row + 0.5) * cellH +
+            Math.cos(i * 1.9) * cellH * 0.18;
+          const pulse = 0.72 + 0.28 * Math.sin(time * 1.15 + i * 0.73 + gridIndex);
+          const weight = (current ? 1 : 0.62) * pulse;
+          if (gridIndex === 0) {
+            if (i % 5 === 0) {
+              drawSparkShape(cx, cy, (2.5 + (i % 3) * 0.5) * view.u, "#E7F8FC", 0.36 * weight);
+            } else {
+              drawCareDew(
+                cx,
+                cy,
+                (2.9 + (i % 3) * 0.55) * view.u,
+                0,
+                0.7 * weight,
+                i * 0.7
+              );
+            }
+          } else if (gridIndex === 1) {
+            drawCareDew(
+              cx,
+              cy,
+              (3.05 + (i % 3) * 0.6) * view.u,
+              1,
+              0.76 * weight,
+              i * 0.9
+            );
+            if (i % 6 === 0) {
+              drawCareDew(
+                cx + cellW * 0.2,
+                cy - cellH * 0.13,
+                2.1 * view.u,
+                1,
+                0.56 * weight,
+                -i * 0.3
+              );
+            }
+            if (i % 12 === 0) {
+              ctx.save();
+              ctx.strokeStyle = "rgba(255,255,252," + (0.3 * weight).toFixed(3) + ")";
+              ctx.lineWidth = 1.2 * view.u;
+              ctx.beginPath();
+              ctx.ellipse(
+                cx,
+                cy,
+                cellW * 0.42,
+                cellH * 0.2,
+                -0.35,
+                Math.PI * 1.06,
+                Math.PI * 1.72
+              );
+              ctx.stroke();
+              ctx.restore();
+            }
+          } else {
+            drawCreamDab(
+              cx,
+              cy,
+              (4.2 + (i % 3) * 0.6) * view.u,
+              0.62 * weight,
+              i * 0.5
+            );
+          }
         }
       });
+
+      run.trail.forEach(drawCareTrail);
+      if (run.careIntro) drawCareIntro(run.careIntro, stage);
+
       const coverage = (careCoverage(0) + careCoverage(1) + careCoverage(2)) / 3;
       if (coverage > 0) {
-        const glow = ctx.createRadialGradient(stage.x + stage.w * 0.5, stage.y + stage.h * 0.46, 10, stage.x + stage.w * 0.5, stage.y + stage.h * 0.46, stage.w * 0.72);
-        glow.addColorStop(0, "rgba(255,247,235," + (coverage * 0.1).toFixed(3) + ")");
-        glow.addColorStop(1, "rgba(255,247,235,0)");
+        const glow = ctx.createRadialGradient(
+          stage.x + stage.w * 0.46,
+          stage.y + stage.h * 0.43,
+          10,
+          stage.x + stage.w * 0.5,
+          stage.y + stage.h * 0.48,
+          stage.w * 0.74
+        );
+        glow.addColorStop(0, "rgba(255,250,241," + (coverage * 0.2).toFixed(3) + ")");
+        glow.addColorStop(0.58, "rgba(255,243,230," + (coverage * 0.075).toFixed(3) + ")");
+        glow.addColorStop(1, "rgba(255,243,230,0)");
         ctx.fillStyle = glow;
         ctx.fillRect(0, stage.y, view.w, stage.h);
       }
+
+      run.spots.forEach(function (spot) {
+        if (spot.state !== "removed") return;
+        if (careCoveredAt(spot.x, spot.y, run.creamGrid)) {
+          drawCreamDab(spot.x, spot.y, 4.1 * view.u, 0.62, spot.variant * 0.01);
+        } else if (careCoveredAt(spot.x, spot.y, run.tonerGrid)) {
+          drawCareDew(spot.x, spot.y, 3.5 * view.u, 1, 0.76, spot.variant * 0.01);
+        } else if (careCoveredAt(spot.x, spot.y, run.coldGrid)) {
+          drawCareDew(spot.x, spot.y, 3.2 * view.u, 0, 0.66, spot.variant * 0.01);
+        }
+      });
     }
 
     function drawPeelFlash() {
@@ -6357,6 +7202,331 @@
       ctx.restore();
     }
 
+    function cleanCoachTarget(tool) {
+      const available = run.spots.filter(function (spot) {
+        return spot.state === "active" && !(run.mask && spot.masked);
+      });
+      if (tool === "extractor") {
+        const ready = available.find(function (spot) {
+          return (
+            spot.type === "blackhead" ||
+            spot.type === "deep" ||
+            spot.type === "glitter" ||
+            ((spot.type === "whitehead" || spot.type === "pimple") && spot.opened)
+          );
+        });
+        if (ready) {
+          return {
+            spot: ready,
+            gesture: "press",
+            icon: "extractor",
+            label: "按住不放 · 等它整段长出来"
+          };
+        }
+        const needle = available.find(function (spot) {
+          return (spot.type === "whitehead" || spot.type === "pimple") && !spot.opened;
+        });
+        if (needle) {
+          return {
+            spot: needle,
+            gesture: "tap",
+            icon: "needle",
+            label: "先换微针 · 轻点痘头开口"
+          };
+        }
+        return null;
+      }
+      if (tool === "needle") {
+        const target = available.find(function (spot) {
+          return (spot.type === "whitehead" || spot.type === "pimple") && !spot.opened;
+        });
+        return target
+          ? { spot: target, gesture: "tap", icon: "needle", label: "轻点一下 · 给痘头开小口" }
+          : null;
+      }
+      if (tool === "tweezers") {
+        const target = available.find(function (spot) {
+          return spot.type === "milia" || spot.type === "hair";
+        });
+        return target
+          ? { spot: target, gesture: "pull", icon: "tweezers", label: "按住以后 · 轻轻向上拔" }
+          : null;
+      }
+      if (tool === "mask") {
+        const target = available.find(function (spot) {
+          return spot.type === "blackhead" || spot.type === "deep" || spot.type === "glitter";
+        });
+        return target
+          ? { spot: target, gesture: "press", icon: "mask", label: "点一下贴膜 · 再按住来回揉开" }
+          : null;
+      }
+      if (tool === "suction") {
+        const target = available.find(function (spot) {
+          return (
+            spot.type === "blackhead" ||
+            spot.type === "deep" ||
+            spot.type === "glitter" ||
+            spot.type === "sebum"
+          );
+        });
+        return target
+          ? { spot: target, gesture: "press", icon: "suction", label: "按住吸管 · 慢慢把角栓带出来" }
+          : null;
+      }
+      if (tool === "wipe") {
+        const target = available.find(function (spot) {
+          return spot.type === "sebum";
+        });
+        return target
+          ? { spot: target, gesture: "swipe", icon: "wipe", label: "轻轻擦过油脂粒" }
+          : null;
+      }
+      return null;
+    }
+
+    function coachInfo() {
+      if (!run || !run.coach || run.coach.done || ui.modal) return null;
+      const coach = run.coach;
+      if (coach.age >= coach.duration) return null;
+      const base = {
+        key: coach.key,
+        age: coach.age,
+        duration: coach.duration
+      };
+      if (run.phase === 0 && coach.key === "warm") {
+        const target =
+          run.spots.find(function (spot) { return spot.soft < 0.65; }) || run.spots[0];
+        if (!target) return null;
+        return Object.assign(base, {
+          phase: "warm",
+          targetId: target.id,
+          x: target.x,
+          y: target.y,
+          gesture: "circle",
+          icon: "towel",
+          label: "按住热毛巾 · 在角栓周围画圈"
+        });
+      }
+      if (run.phase === 1 && coach.key.indexOf("clean-") === 0) {
+        const target = cleanCoachTarget(run.tool);
+        if (!target) return null;
+        return Object.assign(base, {
+          phase: "clean",
+          targetId: target.spot.id,
+          x: target.spot.x,
+          y: target.spot.y,
+          gesture: target.gesture,
+          icon: target.icon,
+          label: target.label
+        });
+      }
+      if (run.phase === 2 && coach.key.indexOf("care-") === 0) {
+        const stage = stageRect();
+        const labels = [
+          "按住冷敷棉 · 从一边扫满整片皮肤",
+          "换爽肤棉 · 来回擦到每一处都发亮",
+          "按住修护乳 · 画圈推开直到吸收"
+        ];
+        const icons = ["cold", "toner", "cream"];
+        return Object.assign(base, {
+          phase: "care",
+          targetId: null,
+          x: stage.x + stage.w * 0.5,
+          y: stage.y + stage.h * 0.52,
+          gesture: "sweep",
+          icon: icons[run.careStep] || "cream",
+          label: labels[run.careStep] || labels[2]
+        });
+      }
+      return null;
+    }
+
+    function drawCoachGhost(x, y, size, icon, alpha) {
+      const u = view.u;
+      const t = theme();
+      const r = size * 0.5;
+      ctx.save();
+      ctx.globalAlpha *= alpha == null ? 1 : alpha;
+      ctx.shadowColor = "rgba(18,12,9,0.3)";
+      ctx.shadowBlur = 9 * u;
+      ctx.shadowOffsetY = 3 * u;
+      ctx.fillStyle = rgba(t.dark, 0.94);
+      rrPath(ctx, x - r, y - r, size, size, 2 * u);
+      ctx.fill();
+      ctx.shadowColor = "transparent";
+      ctx.strokeStyle = "rgba(255,250,241,0.8)";
+      ctx.lineWidth = 1.2 * u;
+      ctx.stroke();
+      drawIcon(icon, x, y, size * 0.58, t.onDark, 1.65);
+      ctx.restore();
+    }
+
+    function strokeCoachPath(points, close, alpha) {
+      const u = view.u;
+      if (!points.length) return;
+      ctx.save();
+      ctx.globalAlpha *= alpha == null ? 1 : alpha;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.setLineDash([6.5 * u, 6.5 * u]);
+      ctx.lineDashOffset = -time * 15 * u;
+      ctx.beginPath();
+      points.forEach(function (point, index) {
+        if (index === 0) ctx.moveTo(point.x, point.y);
+        else ctx.lineTo(point.x, point.y);
+      });
+      if (close) ctx.closePath();
+      ctx.strokeStyle = "rgba(30,21,16,0.38)";
+      ctx.lineWidth = 5.2 * u;
+      ctx.stroke();
+      ctx.strokeStyle = "rgba(255,250,241,0.94)";
+      ctx.lineWidth = 1.8 * u;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawCoachOverlay() {
+      const info = coachInfo();
+      if (!info) return;
+      const stage = stageRect();
+      const u = view.u;
+      const t = theme();
+      const fadeIn = clamp(info.age / 0.24, 0, 1);
+      const fadeOut = clamp((info.duration - info.age) / 0.58, 0, 1);
+      const alpha = Math.min(1, fadeIn, fadeOut) * 0.96;
+      if (alpha <= 0.01) return;
+      const tx = info.x;
+      const ty = info.y;
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      if (info.gesture === "circle" || info.gesture === "sweep") {
+        const points = [];
+        const count = 36;
+        if (info.gesture === "circle") {
+          for (let i = 0; i < count; i += 1) {
+            const angle = -Math.PI / 2 + (i / count) * Math.PI * 2;
+            points.push({
+              x: tx + Math.cos(angle) * 43 * u,
+              y: ty + Math.sin(angle) * 34 * u
+            });
+          }
+        } else {
+          for (let i = 0; i <= count; i += 1) {
+            const s = i / count;
+            points.push({
+              x: stage.x + stage.w * (0.16 + s * 0.68),
+              y: stage.y + stage.h * (0.52 + Math.sin(s * Math.PI * 3) * 0.075)
+            });
+          }
+        }
+        strokeCoachPath(points, info.gesture === "circle", 1);
+        const loop = info.gesture === "circle" ? (time * 0.42) % 1 : (time * 0.31) % 1;
+        const point = points[Math.min(points.length - 1, Math.floor(loop * points.length))];
+        drawCoachGhost(point.x, point.y, 27 * u, info.icon, 1);
+      } else if (info.gesture === "press") {
+        const radius = 36 * u;
+        const progress = (time * 0.56) % 1;
+        ctx.save();
+        ctx.lineCap = "round";
+        ctx.strokeStyle = "rgba(30,21,16,0.4)";
+        ctx.lineWidth = 5 * u;
+        ctx.beginPath();
+        ctx.arc(tx, ty, radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = "rgba(255,250,241,0.94)";
+        ctx.lineWidth = 1.8 * u;
+        ctx.beginPath();
+        ctx.arc(tx, ty, radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = "#F0C36E";
+        ctx.lineWidth = 3.2 * u;
+        ctx.beginPath();
+        ctx.arc(tx, ty, radius, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * progress);
+        ctx.stroke();
+        ctx.restore();
+        drawCoachGhost(tx + radius * 0.74, ty + radius * 0.6, 24 * u, info.icon, 1);
+      } else if (info.gesture === "tap") {
+        for (let ringIndex = 0; ringIndex < 2; ringIndex += 1) {
+          const progress = (time * 0.9 + ringIndex * 0.5) % 1;
+          ctx.save();
+          ctx.globalAlpha = alpha * (1 - progress) * 0.88;
+          ctx.strokeStyle = "#FFFAF1";
+          ctx.lineWidth = 2.1 * u;
+          ctx.beginPath();
+          ctx.arc(tx, ty, (26 + progress * 20) * u, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+        drawCoachGhost(tx, ty + 3 * u, 24 * u, info.icon, 1);
+      } else if (info.gesture === "pull") {
+        const topY = ty - 68 * u;
+        strokeCoachPath(
+          [
+            { x: tx, y: ty + 8 * u },
+            { x: tx, y: topY }
+          ],
+          false,
+          1
+        );
+        ctx.save();
+        ctx.strokeStyle = "rgba(255,250,241,0.96)";
+        ctx.lineWidth = 2.2 * u;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        ctx.moveTo(tx - 9 * u, topY + 10 * u);
+        ctx.lineTo(tx, topY);
+        ctx.lineTo(tx + 9 * u, topY + 10 * u);
+        ctx.stroke();
+        ctx.restore();
+        const travel = (time * 0.52) % 1;
+        drawCoachGhost(tx, ty + 8 * u - travel * 68 * u, 25 * u, info.icon, 1);
+      } else {
+        const points = [];
+        for (let i = 0; i <= 12; i += 1) {
+          const s = i / 12;
+          points.push({
+            x: tx - 50 * u + s * 100 * u,
+            y: ty + Math.sin(s * Math.PI * 2) * 7 * u
+          });
+        }
+        strokeCoachPath(points, false, 1);
+        const travel = (time * 0.48) % 1;
+        const point = points[Math.min(points.length - 1, Math.floor(travel * points.length))];
+        drawCoachGhost(point.x, point.y, 25 * u, info.icon, 1);
+      }
+      ctx.restore();
+
+      const labelW = Math.max(112, Math.min(view.w - 24, measure(info.label, 10.6, 600, false) + 50));
+      const fitted = fitText(info.label, labelW - 48, 10.6, 600, false);
+      const pillW = Math.min(view.w - 24, measure(fitted, 10.6, 600, false) + 50);
+      let pillX = clamp(tx - pillW / 2, 12, view.w - pillW - 12);
+      let pillY;
+      if (info.gesture === "sweep") {
+        pillY = stage.y + 44;
+      } else if (info.gesture === "press" || info.gesture === "tap" || info.gesture === "pull") {
+        pillY = ty + 54 * u;
+        if (pillY > stage.y + stage.h - 38) pillY = ty - 118 * u;
+      } else {
+        pillY = ty - 72 * u;
+        if (pillY < stage.y + 42) pillY = ty + 48 * u;
+      }
+      pillY = clamp(pillY, stage.y + 40, stage.y + stage.h - 38);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = "rgba(22,16,12,0.18)";
+      ctx.fillRect(pillX + 2, pillY + 3, pillW, 30);
+      ctx.fillStyle = rgba(t.paper, 0.97);
+      ctx.fillRect(pillX, pillY, pillW, 30);
+      ctx.strokeStyle = rgba(t.ink, 0.78);
+      ctx.lineWidth = 1;
+      ctx.strokeRect(pillX + 0.5, pillY + 0.5, pillW - 1, 29);
+      drawIcon(info.icon, pillX + 18, pillY + 15, 19 * u, t.ink, 1.6);
+      text(fitted, pillX + 34, pillY + 15.5, 10.6, t.ink, 600, false, "left", "middle");
+      ctx.restore();
+    }
+
     function drawPlay() {
       if (!run) {
         setScreen("home");
@@ -6403,6 +7573,7 @@
       drawCareGlow();
       drawWipeTrails();
       drawParticles();
+      drawCoachOverlay();
       drawToolCursor();
       drawFloaters();
       ctx.restore();
@@ -6621,8 +7792,355 @@
       rrStroke(x, y, w, h, radius == null ? 2 : radius, rgba(t.ink, 0.78), 1);
     }
 
-    function drawTutorialDemo(x, y, width, height, step) {
+    function strokeTutorialStrand(points, width, color, alpha, offsetY) {
+      if (!points || points.length < 2) return;
+      ctx.save();
+      ctx.globalAlpha *= alpha == null ? 1 : alpha;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      if (offsetY) ctx.translate(0, offsetY);
+      ctx.beginPath();
+      ctx.moveTo(points[0].x, points[0].y);
+      for (let index = 1; index < points.length - 1; index += 1) {
+        const midX = (points[index].x + points[index + 1].x) / 2;
+        const midY = (points[index].y + points[index + 1].y) / 2;
+        ctx.quadraticCurveTo(points[index].x, points[index].y, midX, midY);
+      }
+      const last = points[points.length - 1];
+      ctx.lineTo(last.x, last.y);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function tutorialStrandPoints(cx, cy, grow, lift, u, span, swayAmp, phase) {
+      const points = [];
+      const count = 20;
+      for (let index = 0; index <= count; index += 1) {
+        const s = (index / count) * grow;
+        points.push({
+          x: cx + Math.sin(s * 3.8 + phase) * swayAmp * s - lift * (0.25 + s * 0.75),
+          y: cy - s * span - lift
+        });
+      }
+      return points;
+    }
+
+    function drawTutorialCleanDemo(x, y, width, height) {
       const t = theme();
+      const u = view.u;
+      const pairs = [
+        { name: "黑头 / 深层", tool: "挤压按住", icon: "extractor", gesture: "press", tint: "#B37A45", accent: "#F6E3C4" },
+        { name: "白头 / 红痘", tool: "微针→挤压", icon: "needle", gesture: "needle", tint: "#D88875", accent: "#FFE8D8" },
+        { name: "米粒 / 杂毛", tool: "镊子上提", icon: "tweezers", gesture: "pull", tint: "#7B5A40", accent: "#F8ECDD" },
+        { name: "油脂粒", tool: "湿巾/吸管", icon: "wipe", gesture: "swipe", tint: "#D5A23F", accent: "#FFF0C5" }
+      ];
+      const cycle = 3.2;
+      const total = time + 0.9;
+      const index = Math.floor(total / cycle) % pairs.length;
+      const progress = (total % cycle) / cycle;
+      const pair = pairs[index];
+      const stripH = 36;
+      const mainH = height - stripH;
+      const cx = x + width * 0.5;
+      const cy = y + mainH * 0.76;
+      const rng = seededRandom(7301 + index * 37);
+
+      ctx.fillStyle = "rgba(30,19,13,0.14)";
+      ctx.fillRect(x, y, width, mainH);
+
+      const swell = Math.sin(Math.PI * clamp(progress / 0.85, 0, 1));
+      const mound = ctx.createRadialGradient(cx, cy, 2 * u, cx, cy, (42 + swell * 6) * u);
+      mound.addColorStop(0, "rgba(205,124,94," + (0.34 + swell * 0.16).toFixed(3) + ")");
+      mound.addColorStop(0.56, "rgba(186,111,80,0.16)");
+      mound.addColorStop(1, "rgba(186,111,80,0)");
+      ctx.fillStyle = mound;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 3 * u, (46 + swell * 5) * u, (22 + swell * 3) * u, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "rgba(58,34,21,0.82)";
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 10.5 * u, 6.4 * u, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255,232,214,0.48)";
+      ctx.lineWidth = 1.1 * u;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy - 1 * u, 12.5 * u, 7.6 * u, -0.1, Math.PI * 1.05, Math.PI * 1.92);
+      ctx.stroke();
+
+      const start = pair.gesture === "needle" ? 0.26 : 0.1;
+      const grow = clamp((progress - start) / 0.56, 0, 1);
+      const detach = clamp((progress - 0.72) / 0.16, 0, 1);
+      const lift = detach * (pair.gesture === "pull" ? 20 : 13) * u;
+      const span = 74 * u;
+
+      if (grow > 0.05 && pair.gesture !== "swipe") {
+        ctx.strokeStyle = "rgba(255,233,214," + (0.34 * Math.min(1, grow * 2)).toFixed(3) + ")";
+        ctx.lineWidth = 1 * u;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(cx - (16 + grow * 10) * u, cy + 5 * u);
+        ctx.quadraticCurveTo(cx - 7 * u, cy + (3 + grow * 5) * u, cx - 4 * u, cy + 1 * u);
+        ctx.moveTo(cx + (16 + grow * 10) * u, cy + 5 * u);
+        ctx.quadraticCurveTo(cx + 7 * u, cy + (3 + grow * 5) * u, cx + 4 * u, cy + 1 * u);
+        ctx.stroke();
+      }
+
+      if (grow > 0.02) {
+        [0.7, 0.54].forEach(function (ratio, companionIndex) {
+          const companionGrow = clamp(grow / ratio, 0, 1);
+          if (companionGrow <= 0.02) return;
+          const companion = tutorialStrandPoints(
+            cx + (companionIndex === 0 ? 1 : -1) * 5 * u,
+            cy,
+            companionGrow,
+            lift,
+            u,
+            span * ratio,
+            6.5,
+            1.4 + companionIndex * 1.3 + index
+          );
+          strokeTutorialStrand(companion, 7 * u, "rgba(52,31,19,0.24)", 0.8, 1.6 * u);
+          strokeTutorialStrand(companion, 4.6 * u, pair.tint, 0.92, 0);
+          strokeTutorialStrand(companion, 1.5 * u, pair.accent, 0.68, 0);
+        });
+        const primary = tutorialStrandPoints(cx, cy, grow, lift, u, span, 12, 0.4 + index);
+        strokeTutorialStrand(primary, 10.2 * u, "rgba(48,28,17,0.26)", 0.85, 2 * u);
+        strokeTutorialStrand(primary, 7.4 * u, pair.tint, 0.98, 0);
+        strokeTutorialStrand(primary, 3.4 * u, pair.accent, 0.92, 0);
+        strokeTutorialStrand(primary, 1.4 * u, "rgba(255,253,246,0.92)", 0.85, 0);
+        for (let beadIndex = 2; beadIndex < primary.length - 1; beadIndex += 3) {
+          const point = primary[beadIndex];
+          const beadR = (2.4 + rng() * 1.9) * u;
+          ctx.fillStyle = "rgba(255,247,231,0.82)";
+          ctx.beginPath();
+          ctx.ellipse(
+            point.x + (rng() - 0.5) * 4 * u,
+            point.y,
+            beadR,
+            beadR * 0.74,
+            rng() * 1.2,
+            0,
+            Math.PI * 2
+          );
+          ctx.fill();
+          ctx.fillStyle = "rgba(255,255,252,0.9)";
+          ctx.beginPath();
+          ctx.arc(point.x - beadR * 0.3, point.y - beadR * 0.3, beadR * 0.32, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      if (detach > 0.34) {
+        const splash = clamp((detach - 0.34) / 0.66, 0, 1);
+        for (let dotIndex = 0; dotIndex < 5; dotIndex += 1) {
+          const angle = -Math.PI * (0.14 + dotIndex * 0.18);
+          const distance = splash * (20 + dotIndex * 4) * u;
+          ctx.fillStyle = "rgba(255,242,220," + (0.78 * (1 - splash * 0.45)).toFixed(3) + ")";
+          ctx.beginPath();
+          ctx.arc(
+            cx + Math.cos(angle) * distance,
+            cy - 40 * u + Math.sin(angle) * distance,
+            (1.6 + (dotIndex % 2)) * u,
+            0,
+            Math.PI * 2
+          );
+          ctx.fill();
+        }
+      }
+
+      if (pair.gesture === "press" || pair.gesture === "needle") {
+        const ring = clamp(progress / 0.72, 0, 1);
+        ctx.save();
+        ctx.strokeStyle = "rgba(28,19,14,0.32)";
+        ctx.lineWidth = 3.4 * u;
+        ctx.beginPath();
+        ctx.arc(cx, cy + 2 * u, 22 * u, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = "rgba(255,249,236,0.92)";
+        ctx.lineWidth = 2.4 * u;
+        ctx.beginPath();
+        ctx.arc(cx, cy + 2 * u, 22 * u, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ring);
+        ctx.stroke();
+        ctx.restore();
+      }
+      if (pair.gesture === "needle" && progress < 0.26) {
+        const pulse = progress / 0.26;
+        ctx.strokeStyle = "rgba(255,250,240," + (0.85 * (1 - pulse)).toFixed(3) + ")";
+        ctx.lineWidth = 2 * u;
+        ctx.beginPath();
+        ctx.arc(cx, cy, (24 + pulse * 18) * u, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      const swipe = Math.sin(progress * Math.PI * 2) * 24 * u;
+      const toolX = pair.gesture === "swipe" ? cx + swipe : cx;
+      const toolY = pair.gesture === "pull" ? cy - lift - 10 * u : cy + 4 * u;
+      const toolIcon = pair.gesture === "needle" && progress >= 0.24 ? "extractor" : pair.icon;
+      drawCoachGhost(toolX, toolY, 24 * u, toolIcon, 1);
+      if (pair.gesture === "swipe") {
+        ctx.strokeStyle = "rgba(255,248,232,0.56)";
+        ctx.lineWidth = 1.2 * u;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, 26 * u, 8 * u, 0, Math.PI * 0.08, Math.PI * 0.92);
+        ctx.stroke();
+      }
+
+      const caption =
+        pair.gesture === "needle"
+          ? "微针轻点开口，再按住挤压"
+          : pair.gesture === "pull"
+            ? "按住向上提，连根带出"
+            : pair.gesture === "swipe"
+              ? "轻轻擦过，或用吸管慢吸"
+              : "按住不放，等它整段长出来";
+      const capW = Math.min(width - 20, measure(caption, 10, 600, false) + 24);
+      const capX = x + (width - capW) / 2;
+      const capY = y + 8;
+      ctx.fillStyle = "rgba(22,16,12,0.74)";
+      ctx.fillRect(capX, capY, capW, 25);
+      text(caption, x + width / 2, capY + 13, 10, "#FFFAF1", 600, false, "center", "middle");
+
+      const gap = 4;
+      const chipW = (width - 16 - gap * (pairs.length - 1)) / pairs.length;
+      const chipY = y + mainH + 4;
+      pairs.forEach(function (item, chipIndex) {
+        const active = chipIndex === index;
+        const chipX = x + 8 + chipIndex * (chipW + gap);
+        ctx.fillStyle = active ? "rgba(24,20,17,0.94)" : "rgba(247,243,235,0.92)";
+        ctx.fillRect(chipX, chipY, chipW, stripH - 8);
+        ctx.strokeStyle = active ? "rgba(255,250,240,0.4)" : "rgba(28,25,22,0.32)";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(chipX + 0.5, chipY + 0.5, chipW - 1, stripH - 9);
+        text(item.name, chipX + chipW / 2, chipY + 10, 8.4, active ? t.onDark : t.ink, 600, false, "center", "middle");
+        text(
+          fitText(item.tool, chipW - 6, 7.6, 400, false),
+          chipX + chipW / 2,
+          chipY + 22,
+          7.6,
+          active ? rgba(t.onDark, 0.72) : t.muted,
+          400,
+          false,
+          "center",
+          "middle"
+        );
+      });
+    }
+
+    function drawTutorialCareDemo(x, y, width, height) {
+      const t = theme();
+      const u = view.u;
+      const stages = [
+        { label: "01 冷敷", action: "扫满", tool: "cold", color: "#CDEAF3", edge: "#8FC7D8" },
+        { label: "02 爽肤", action: "擦匀", tool: "toner", color: "#D4EFE8", edge: "#8FC9BB" },
+        { label: "03 修护", action: "推开", tool: "cream", color: "#F4DEC8", edge: "#D3A882" }
+      ];
+      const gap = 6;
+      const tileW = (width - 20 - gap * 2) / 3;
+      const tileH = height - 20;
+      const bandH = 36;
+      const sceneH = tileH - bandH;
+      stages.forEach(function (stage, index) {
+        const tx = x + 10 + index * (tileW + gap);
+        const ty = y + 10;
+        const progress = (time * 0.4 + index * 0.33) % 1;
+        const active = progress < 0.42;
+        ctx.fillStyle = "rgba(247,243,235,0.94)";
+        ctx.fillRect(tx, ty, tileW, tileH);
+        ctx.strokeStyle = active ? t.ink : "rgba(28,25,22,0.35)";
+        ctx.lineWidth = active ? 2 : 1;
+        ctx.strokeRect(tx + 0.5, ty + 0.5, tileW - 1, tileH - 1);
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(tx + 1, ty + 1, tileW - 2, sceneH);
+        ctx.clip();
+        drawSceneImage("nose", tx, ty, tileW, sceneH, 0, 0.5, 0.52, 1.55);
+        ctx.fillStyle = "rgba(30,19,13,0.1)";
+        ctx.fillRect(tx, ty, tileW, sceneH);
+
+        const film = easeOutCubic(clamp(progress / 0.82, 0, 1));
+        ctx.fillStyle = rgba(stage.color, 0.18 * film);
+        ctx.fillRect(tx, ty, tileW, sceneH);
+
+        const bandX = tx - tileW * 0.42 + tileW * 1.46 * film;
+        ctx.save();
+        ctx.translate(bandX, ty + sceneH * 0.5);
+        ctx.rotate(0.32);
+        const band = ctx.createLinearGradient(-tileW * 0.55, 0, tileW * 0.55, 0);
+        band.addColorStop(0, rgba(stage.color, 0));
+        band.addColorStop(0.45, rgba(stage.color, 0.62));
+        band.addColorStop(0.62, "rgba(255,255,250,0.46)");
+        band.addColorStop(1, rgba(stage.color, 0));
+        ctx.fillStyle = band;
+        ctx.fillRect(-tileW * 0.55, -sceneH, tileW * 1.1, sceneH * 2);
+        ctx.restore();
+
+        const rng = seededRandom(9100 + index * 53);
+        const markCount = clamp(Math.floor(progress * 7), 0, 6);
+        for (let markIndex = 0; markIndex < markCount; markIndex += 1) {
+          const mx = tx + 12 + rng() * (tileW - 24);
+          const my = ty + 14 + rng() * (sceneH - 28);
+          const markAngle = rng() * 1.6;
+          if (index === 0) {
+            drawCareDew(mx, my, 2.4 * u, 0, 0.84, markAngle);
+          } else if (index === 1) {
+            drawCareDew(mx, my, 2.7 * u, 1, 0.84, markAngle);
+          } else {
+            drawCreamDab(mx, my, 3.2 * u, 0.76, markAngle * 0.5);
+          }
+        }
+
+        const padX = tx + tileW * (0.5 + Math.sin(film * Math.PI * 2.6 + index * 1.2) * 0.24);
+        const padY = ty + 15 + easeInOutQuad(progress) * (sceneH - 42);
+        ctx.save();
+        ctx.translate(padX, padY);
+        ctx.rotate(Math.sin(film * Math.PI * 4 + index) * 0.16);
+        ctx.fillStyle = "rgba(42,26,18,0.18)";
+        ctx.beginPath();
+        ctx.ellipse(1.5 * u, 4 * u, 15 * u, 11 * u, 0, 0, Math.PI * 2);
+        ctx.fill();
+        rrFill(-14 * u, -11 * u, 28 * u, 22 * u, 4 * u, "rgba(255,252,245,0.94)");
+        rrStroke(-14 * u, -11 * u, 28 * u, 22 * u, 4 * u, rgba(t.ink, 0.45), 1);
+        drawIcon(stage.tool, 0, 0, 16 * u, t.ink, 1.5);
+        ctx.restore();
+
+        const finish = clamp((progress - 0.74) / 0.26, 0, 1);
+        if (finish > 0.01) {
+          const glow = ctx.createRadialGradient(
+            tx + tileW * 0.5,
+            ty + sceneH * 0.5,
+            2,
+            tx + tileW * 0.5,
+            ty + sceneH * 0.5,
+            tileW * 0.72
+          );
+          glow.addColorStop(0, "rgba(255,250,238," + (0.42 * finish).toFixed(3) + ")");
+          glow.addColorStop(1, "rgba(255,250,238,0)");
+          ctx.fillStyle = glow;
+          ctx.fillRect(tx, ty, tileW, sceneH);
+          drawSparkShape(
+            tx + tileW * 0.78,
+            ty + sceneH * 0.24,
+            (4.2 + Math.sin(time * 4 + index) * 1.2) * u,
+            "#FFF8E8",
+            0.78 * finish
+          );
+        }
+        ctx.restore();
+
+        ctx.fillStyle = rgba(stage.color, 0.92);
+        ctx.fillRect(tx + 1, ty + sceneH, tileW - 2, bandH - 1);
+        ctx.fillStyle = rgba(stage.edge, 0.7);
+        ctx.fillRect(tx + 1, ty + sceneH, tileW - 2, 2);
+        text(stage.label, tx + tileW / 2, ty + sceneH + 12, 9.6, t.ink, 600, false, "center", "middle");
+        text(stage.action, tx + tileW / 2, ty + sceneH + 26, 8.6, rgba(t.ink, 0.66), 500, false, "center", "middle");
+      });
+    }
+
+    function drawTutorialDemo(x, y, width, height, step) {
       const u = view.u;
       ctx.save();
       ctx.beginPath();
@@ -6634,42 +8152,45 @@
 
       if (step === 0) {
         const cx = x + width * 0.5;
-        const sweep = Math.sin(time * 1.7);
-        const mx = cx + sweep * width * 0.28;
-        const my = y + height * 0.5 + Math.cos(time * 3.4) * height * 0.05;
-        ctx.strokeStyle = "rgba(255,250,240,0.8)";
-        ctx.lineWidth = 1.4 * u;
+        const cy = y + height * 0.52;
+        const orbit = time * 1.35;
+        const mx = cx + Math.cos(orbit) * width * 0.2;
+        const my = cy + Math.sin(orbit) * height * 0.12;
+        ctx.strokeStyle = "rgba(255,250,240,0.72)";
+        ctx.lineWidth = 1.3 * u;
         ctx.setLineDash([4 * u, 6 * u]);
+        ctx.lineDashOffset = -time * 11 * u;
         ctx.beginPath();
-        ctx.moveTo(cx - width * 0.34, y + height * 0.5);
-        ctx.lineTo(cx + width * 0.34, y + height * 0.5);
+        ctx.ellipse(cx, cy, width * 0.2, height * 0.12, 0, 0, Math.PI * 2);
         ctx.stroke();
         ctx.setLineDash([]);
         [
-          { dx: -0.2, dy: -0.12 },
-          { dx: 0.17, dy: 0.14 },
-          { dx: -0.02, dy: 0.2 },
-          { dx: 0.26, dy: -0.18 },
-          { dx: -0.3, dy: 0.1 }
-        ].forEach(function (p) {
-          const px = cx + p.dx * width;
-          const py = y + height * 0.5 + p.dy * height;
-          const soft = clamp(1 - Math.hypot(px - mx, py - my) / (width * 0.22), 0, 1);
-          ctx.fillStyle = soft > 0.3 ? "rgba(255,238,204,0.95)" : "rgba(111,72,47,0.82)";
+          { dx: -0.16, dy: -0.08 },
+          { dx: 0.15, dy: 0.09 },
+          { dx: -0.02, dy: 0.02 },
+          { dx: 0.24, dy: -0.15 },
+          { dx: -0.26, dy: 0.13 },
+          { dx: 0.05, dy: -0.19 }
+        ].forEach(function (point) {
+          const px = cx + point.dx * width;
+          const py = cy + point.dy * height;
+          const soft = clamp(1 - Math.hypot(px - mx, py - my) / (width * 0.17), 0, 1);
+          ctx.fillStyle = soft > 0.3 ? "rgba(255,238,204,0.96)" : "rgba(111,72,47,0.84)";
           ctx.beginPath();
-          ctx.arc(px, py, (3.4 + soft * 2.2) * u, 0, Math.PI * 2);
+          ctx.arc(px, py, (3.4 + soft * 2.4) * u, 0, Math.PI * 2);
           ctx.fill();
           if (soft > 0.3) {
-            ctx.strokeStyle = "rgba(255,246,222," + (soft * 0.8).toFixed(3) + ")";
+            ctx.strokeStyle = "rgba(255,246,222," + (soft * 0.82).toFixed(3) + ")";
             ctx.lineWidth = 1.4 * u;
             ctx.beginPath();
-            ctx.arc(px, py, (9 + soft * 6) * u, 0, Math.PI * 2);
+            ctx.arc(px, py, (9 + soft * 7) * u, 0, Math.PI * 2);
             ctx.stroke();
+            drawSteamCurl(px + 5 * u, py - (13 + soft * 6) * u, u, soft * 0.62);
           }
         });
         ctx.save();
         ctx.translate(mx, my);
-        ctx.rotate(-0.1 + Math.sin(time * 3) * 0.04);
+        ctx.rotate(-0.16 + Math.cos(orbit) * 0.12);
         ctx.shadowColor = "rgba(30,18,12,0.36)";
         ctx.shadowBlur = 12 * u;
         ctx.shadowOffsetY = 5 * u;
@@ -6686,78 +8207,20 @@
         ctx.beginPath();
         ctx.moveTo(-40 * u, -7 * u);
         ctx.lineTo(40 * u, -7 * u);
+        ctx.moveTo(-40 * u, 8 * u);
+        ctx.lineTo(40 * u, 8 * u);
         ctx.stroke();
-        drawSteamCurl(mx + 5 * u, my - 34 * u, u, 0.6);
+        drawSteamCurl(mx + 5 * u, my - 34 * u, u, 0.62);
         ctx.restore();
+        const caption = "按住画圈 · 至少软化六成";
+        const capW = measure(caption, 10, 600, false) + 24;
+        ctx.fillStyle = "rgba(22,16,12,0.72)";
+        ctx.fillRect(x + (width - capW) / 2, y + height - 33, capW, 25);
+        text(caption, x + width / 2, y + height - 20.5, 10, "#FFFAF1", 600, false, "center", "middle");
       } else if (step === 1) {
-        const pairs = [
-          { spot: "黑头", tool: "extractor", tint: "#8A5A36" },
-          { spot: "白头 / 红痘", tool: "needle", tint: "#E7D2B6" },
-          { spot: "米粒 / 杂毛", tool: "tweezers", tint: "#4A3A2F" },
-          { spot: "油脂粒", tool: "wipe", tint: "#DFB651" }
-        ];
-        const gap = 6;
-        const tileW = (width - 20 - gap * 3) / 4;
-        const tileH = height - 20;
-        pairs.forEach(function (pair, index) {
-          const tx = x + 10 + index * (tileW + gap);
-          const ty = y + 10;
-          const active = Math.floor((time * 0.8) % 4) === index;
-          ctx.fillStyle = active ? "rgba(23,21,19,0.9)" : "rgba(247,243,235,0.93)";
-          ctx.fillRect(tx, ty, tileW, tileH);
-          ctx.strokeStyle = active ? "rgba(255,250,240,0.4)" : "rgba(28,25,22,0.55)";
-          ctx.lineWidth = 1;
-          ctx.strokeRect(tx + 0.5, ty + 0.5, tileW - 1, tileH - 1);
-          const cx = tx + tileW / 2;
-          const cy = ty + tileH * 0.42;
-          ctx.fillStyle = pair.tint;
-          ctx.beginPath();
-          ctx.arc(cx, cy, 9 * u, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.strokeStyle = active ? "rgba(255,250,240,0.6)" : "rgba(28,25,22,0.28)";
-          ctx.lineWidth = 1.2 * u;
-          const pulse = (time * 1.1) % 1;
-          ctx.beginPath();
-          ctx.arc(cx, cy, (10 + pulse * 12) * u, 0, Math.PI * 2);
-          ctx.stroke();
-          drawIcon(C.TOOL_INFO[pair.tool].icon, cx, cy + 2 * u, 20 * u, active ? "#F7F2E8" : "#1C1916", 1.5);
-          text(pair.spot, cx, ty + tileH - 34, 9.4, active ? t.onDark : t.ink, 600, false, "center", "middle");
-          text(C.TOOL_INFO[pair.tool].name, cx, ty + tileH - 18, 8.8, active ? rgba(t.onDark, 0.7) : t.muted, 400, false, "center", "middle");
-        });
+        drawTutorialCleanDemo(x, y, width, height);
       } else {
-        const stages = [
-          { label: "01 冷敷", tool: "cold", color: "#CDEAF3", fill: 0.62 },
-          { label: "02 爽肤", tool: "toner", color: "#D9EFE9", fill: 0.48 },
-          { label: "03 修护", tool: "cream", color: "#F4DEC8", fill: 0.34 }
-        ];
-        const gap = 6;
-        const tileW = (width - 20 - gap * 2) / 3;
-        const tileH = height - 20;
-        stages.forEach(function (stage, index) {
-          const tx = x + 10 + index * (tileW + gap);
-          const ty = y + 10;
-          const loop = (time * 0.34 + index * 0.33) % 1;
-          const active = Math.floor(((time * 0.34) % 1) * 3) === index;
-          ctx.fillStyle = "rgba(247,243,235,0.92)";
-          ctx.fillRect(tx, ty, tileW, tileH);
-          ctx.strokeStyle = active ? t.ink : "rgba(28,25,22,0.35)";
-          ctx.lineWidth = active ? 2 : 1;
-          ctx.strokeRect(tx + 0.5, ty + 0.5, tileW - 1, tileH - 1);
-          ctx.save();
-          ctx.beginPath();
-          ctx.rect(tx + 1, ty + 1, tileW - 2, tileH * 0.72);
-          ctx.clip();
-          drawSceneImage("nose", tx, ty, tileW, tileH, 0, 0.5, 0.5, 1.5);
-          ctx.fillStyle = rgba(stage.color, 0.45);
-          ctx.fillRect(tx, ty, tileW, tileH * loop);
-          const padY = ty + tileH * (0.12 + loop * 0.42);
-          const padX = tx + tileW * (0.5 + Math.sin(time * 2.2 + index) * 0.2);
-          drawIcon(stage.tool, padX, padY, 26 * u, "#FFFFFF", 1.7);
-          ctx.restore();
-          ctx.fillStyle = rgba(stage.color, 0.9);
-          ctx.fillRect(tx + 1, ty + tileH * 0.74, tileW - 2, tileH * 0.26 - 1);
-          text(stage.label, tx + tileW / 2, ty + tileH - 15, 10, t.ink, 600, false, "center", "middle");
-        });
+        drawTutorialCareDemo(x, y, width, height);
       }
       ctx.restore();
     }
@@ -6794,7 +8257,7 @@
       if (step === 0) {
         text("先热敷，再动手", pad, bodyY, 21, t.ink, 600, true);
         paragraph(
-          "按住热毛巾在皮肤上来回拖动。角栓变软后，后面才顺手；至少软化六成，才能进入净肤。",
+          "按住热毛巾，在角栓周围画圈拖动，直到皮肤泛红、角栓变软。至少软化六成，才能进入净肤。",
           pad,
           bodyY + 18,
           innerW,
@@ -6806,12 +8269,12 @@
           3
         );
       } else if (step === 1) {
-        text("不同角栓，用不同工具", pad, bodyY, 21, t.ink, 600, true);
+        text("按住不放，让它整段出来", pad, bodyY, 21, t.ink, 600, true);
         const rows = [
-          ["黑头 / 深层 / 星屑", "挤压器按住；或吸管慢吸；成片黑头可贴导出膜"],
-          ["白头 / 红肿痘", "先用微针开口，再换挤压器按住"],
-          ["米粒粒 / 杂毛", "镊子按住后向上拔，不要硬挤"],
-          ["油脂粒", "湿巾擦掉，或换成吸管慢慢吸"]
+          ["黑头 / 深层 / 星屑", "挤压器按住不放；成片可贴导出膜；或吸管慢吸"],
+          ["白头 / 红肿痘", "微针轻点开口，再换挤压器按住不放"],
+          ["米粒粒 / 杂毛", "镊子按住后向上提，会连根拔出整条"],
+          ["油脂粒", "湿巾轻轻擦过，或换吸管按住慢吸"]
         ];
         rows.forEach(function (row, index) {
           const ry = bodyY + 26 + index * (view.compact ? 27 : 30);
@@ -6821,11 +8284,11 @@
           text(fitText(row[1], innerW - 16, 10, 400, false), pad + 16, ry + 15, 10, t.muted);
         });
       } else {
-        text("最后做三步修护", pad, bodyY, 21, t.ink, 600, true);
+        text("三步修护，把皮肤养回来", pad, bodyY, 21, t.ink, 600, true);
         const rows = [
-          ["01 冷敷棉", "扫过整片皮肤，先把泛红压下去"],
-          ["02 爽肤棉", "换一块新的，来回擦匀"],
-          ["03 修护乳", "画圈推开，完成护理"]
+          ["01 冷敷棉", "扫满整片皮肤，留下水珠和冷感"],
+          ["02 爽肤棉", "换一块新的，来回擦到水膜发亮"],
+          ["03 修护乳", "画圈推开，留下乳霜保护膜"]
         ];
         rows.forEach(function (row, index) {
           const ry = bodyY + 30 + index * 34;
@@ -6840,9 +8303,9 @@
 
       const barY = y + sheetH - (view.safeBottom + 68);
       const tips = [
-        "热敷越均匀，后面越好按；手抖也没关系。",
-        "工具选错不扣分，随时可以换。",
-        "每一步扫满到目标，才能进入下一步。"
+        "跟着画布上的虚线圈画几圈，角栓软化更快。",
+        "颗粒和长条会随着按压一点点冒出来，不用点一下就走。",
+        "每一步切换都会先铺一遍材料，再跟着手势线扫满。"
       ];
       const tipLabel = "小贴士";
       const tipY = barY - 26;
@@ -6890,7 +8353,12 @@
 
     function closeTutorial() {
       closeModal();
-      if (run) showRunHint("用热毛巾在皮肤上来回拖动，让角栓慢慢变软", 3.2);
+      if (run && run.phase === 0) {
+        resetCoach("warm", 6.2);
+        showRunHint("软化越多，后面越好按；至少六成才能进入净肤", 3.2);
+      } else if (run) {
+        showRunHint("跟着画布上的手势线操作，完成后会自动收起", 3.2);
+      }
     }
 
     function drawPauseModal() {
@@ -7650,6 +9118,20 @@
             ids: run.mask.ids.slice()
           } : null,
           maskCooldown: Math.round(run.maskCooldown * 100) / 100,
+          coach: run.coach ? {
+            key: run.coach.key,
+            age: Math.round(run.coach.age * 100) / 100,
+            duration: run.coach.duration,
+            done: !!run.coach.done,
+            active: !run.coach.done && run.coach.age < run.coach.duration
+          } : null,
+          careIntro: run.careIntro ? {
+            step: run.careIntro.step,
+            age: Math.round(run.careIntro.age * 100) / 100,
+            duration: run.careIntro.duration
+          } : null,
+          particleCount: run.particles.length,
+          trailCount: run.trail.length,
           care: {
             coverage: Math.round(careCoverage(run.careStep) * 1000) / 1000,
             target: Math.round(careTarget() * 1000) / 1000,

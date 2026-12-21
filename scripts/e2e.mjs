@@ -160,7 +160,12 @@ async function pressUntilExtrusion(page, spotId) {
   await page.mouse.up();
   await page.waitForTimeout(20);
   assert(extrusion, "按住后没有进入连续挤出状态：" + spotId);
-  return getState(page);
+  const settled = await getState(page);
+  assert(
+    settled.run.coach && settled.run.coach.done === true,
+    "开始挤压后手势引导应收起：" + JSON.stringify(settled.run.coach)
+  );
+  return settled;
 }
 
 async function advanceUntil(page, predicate, label, maxSteps) {
@@ -339,10 +344,35 @@ async function sweepCareArea(page) {
   await advance(page, 40);
 }
 
-async function finishCare(page) {
+async function finishCare(page, onStep) {
   for (let index = 0; index < 3; index += 1) {
-    await sweepCareArea(page);
     let state = await getState(page);
+    assert(
+      state.run && state.run.careIntro && state.run.careIntro.step === index,
+      "修护第 " + (index + 1) + " 步缺少入场材质铺展动效"
+    );
+    assert(
+      state.run.coach && state.run.coach.key === "care-" + index,
+      "修护第 " + (index + 1) + " 步缺少手势引导：" + JSON.stringify(state.run.coach)
+    );
+    if (index > 0) {
+      assert(
+        state.run.coach.active,
+        "修护第 " + (index + 1) + " 步手势引导未激活：" + JSON.stringify(state.run.coach)
+      );
+    }
+    const center = await toClient(page, state.view.w * 0.5, state.view.h * 0.43);
+    await page.mouse.move(center.x, center.y);
+    await page.mouse.down();
+    await advance(page, 90);
+    const pressed = await getState(page);
+    assert(pressed.run.trailCount > 0, "修护拖动没有留下材质拖痕");
+    assert(pressed.run.particleCount > 0, "修护拖动没有产生水珠或乳霜粒子");
+    assert(pressed.run.coach.done === true, "开始修护后手势引导应收起");
+    await page.mouse.up();
+    await advance(page, 32);
+    await sweepCareArea(page);
+    state = await getState(page);
     if (state.screen === "result") return;
     assert(
       state.run && state.run.phase === 2 && state.run.careStep === index,
@@ -352,6 +382,7 @@ async function finishCare(page) {
       state.run.care.coverage >= state.run.care.target,
       "修护覆盖率不足：" + state.run.care.coverage + "/" + state.run.care.target
     );
+    if (onStep) await onStep(index, state);
     await clickHit(page, "care-next");
     if (index < 2) {
       state = await waitForState(
@@ -391,7 +422,7 @@ async function playCase(page, options) {
     "进入修护阶段"
   );
   if (config.beforeCareSweep) await config.beforeCareSweep();
-  await finishCare(page);
+  await finishCare(page, config.onCareStep);
   const resultState = await waitForState(page, (state) => state.screen === "result", "结算页");
   return { state: resultState, facts };
 }
@@ -408,6 +439,10 @@ async function enterFreshFirstCase(page) {
   await clickHit(page, "tutorial-next");
   await clickHit(page, "tutorial-close");
   state = await waitForState(page, (value) => value.modal === null && value.run && value.run.phase === 0, "关闭教学");
+  assert(
+    state.run.coach && state.run.coach.key === "warm" && state.run.coach.active,
+    "关闭教学后未出现热敷手势引导：" + JSON.stringify(state.run.coach)
+  );
   return state;
 }
 
@@ -456,6 +491,12 @@ async function run() {
         useMask: false,
         beforeClean: async () => {
           const state = await getState(page);
+          assert(
+            state.run.coach &&
+              state.run.coach.key === "clean-extractor" &&
+              state.run.coach.active,
+            "进入净肤后未显示工具手势引导：" + JSON.stringify(state.run.coach)
+          );
           const target = await toClient(page, state.run.spots[0].x, state.run.spots[0].y);
           await page.mouse.move(target.x, target.y);
           await advance(page, 32);
@@ -463,12 +504,33 @@ async function run() {
         },
         beforeCareSweep: async () => {
           const state = await getState(page);
+          assert(
+            state.run.coach &&
+              state.run.coach.key === "care-0" &&
+              state.run.coach.active,
+            "进入冷敷后未显示手势引导：" + JSON.stringify(state.run.coach)
+          );
+          assert(
+            state.run.careIntro && state.run.careIntro.step === 0,
+            "进入冷敷后未播放入场材质动效"
+          );
           const point = await toClient(page, state.view.w * 0.5, state.view.h * 0.43);
           await page.mouse.move(point.x, point.y);
+          await advance(page, 32);
+          await page.screenshot({ path: path.join(OUT, "14-desktop-care-coach.png") });
           await page.mouse.down();
           await advance(page, 120);
+          const pressed = await getState(page);
+          assert(pressed.run.trailCount > 0, "冷敷拖过以后没有湿膜拖痕");
+          assert(pressed.run.particleCount > 0, "冷敷拖过以后没有冷凝水珠粒子");
           await page.mouse.up();
           await page.screenshot({ path: path.join(OUT, "04-desktop-care.png") });
+        },
+        onCareStep: async (index) => {
+          const tag = ["cold", "toner", "cream"][index];
+          await page.screenshot({
+            path: path.join(OUT, "15-care-" + (index + 1) + "-" + tag + ".png")
+          });
         }
       });
       firstResult = outcome.state.result;
@@ -807,6 +869,12 @@ async function run() {
         (value) => value.run && value.run.phase === 1 && value.run.tool === "extractor",
         "进入净肤阶段"
       );
+      assert(
+        state.run.coach &&
+          state.run.coach.key === "clean-extractor" &&
+          state.run.coach.active,
+        "净肤开始未出现手势引导：" + JSON.stringify(state.run.coach)
+      );
 
       const blackhead = state.run.spots.find(
         (item) => item.type === "blackhead" && item.state === "active"
@@ -829,6 +897,7 @@ async function run() {
       spot = state.run.spots.find((item) => item.id === blackhead.id);
       assert(spot.state === "extruding", "黑头中段提前结束");
       assert(live && live.progress > blackheadProgress && live.progress < 1, "黑头挤出长度没有连续增长");
+      assert(state.run.particleCount > 0, "黑头挤出中段没有飞溅颗粒");
       await page.screenshot({ path: path.join(OUT, "11-strand-blackhead.png") });
       state = await advanceUntil(
         page,
@@ -860,6 +929,7 @@ async function run() {
         (item) => item.spotId === pimple.id && !item.finalized
       );
       assert(live && live.progress > pimpleProgress && live.progress < 1, "红肿痘挤出没有连续增长");
+      assert(state.run.particleCount > 0, "红肿痘挤出中段没有飞溅颗粒");
       await page.screenshot({ path: path.join(OUT, "12-strand-pimple.png") });
       state = await advanceUntil(
         page,
